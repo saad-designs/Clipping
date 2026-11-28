@@ -39,6 +39,15 @@ class Login(BaseModel):
     password: str
 
 
+class Ids(BaseModel):
+    ids: list[int]
+
+
+class Bulk(BaseModel):
+    ids: list[int]
+    action: str
+
+
 class NewPassword(BaseModel):
     password: str
     sign_out_others: bool = False
@@ -322,8 +331,138 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
             c["has_video"] = bool(c.get("out_path")) and Path(c["out_path"]).exists()
             if c["has_video"]:
                 c["video_url"] = auth.sign(f"/api/clips/{c['id']}/video")
+                c["thumb_url"] = auth.sign(f"/api/clips/{c['id']}/thumb") + f"&v={int(c['updated'])}"
             out.append(c)
         return out
+
+    @app.get("/api/clips/{cid}/thumb")
+    def clip_thumb(cid: int):
+        """A still from the finished clip (after the hook appears), so lists don't load every video."""
+        c = get_clip(cid)
+        src = Path(c.get("out_path") or "")
+        if not src.exists():
+            raise HTTPException(404, "not rendered yet")
+        th = store.root / "thumbs" / f"{cid}_{int(src.stat().st_mtime)}.jpg"
+        if not th.exists():
+            th.parent.mkdir(exist_ok=True)
+            for old in th.parent.glob(f"{cid}_*.jpg"):
+                old.unlink(missing_ok=True)
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", "1.2", "-i", str(src), "-frames:v", "1",
+                            "-vf", "scale=360:-2", "-q:v", "5", str(th)], capture_output=True, timeout=60)
+            if not th.exists():
+                raise HTTPException(404, "no thumbnail")
+        return FileResponse(th, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/api/clips/bulk")
+    def bulk(body: Bulk):
+        """One action on many clips: approve, reject, restore, posted, unpost."""
+        done, errors = [], []
+        for cid in body.ids:
+            try:
+                c = get_clip(cid)
+                if body.action == "approve":
+                    if c["status"] != "review":
+                        raise ValueError("not in review")
+                    worker.approve(cid)
+                elif body.action == "reject":
+                    store.update_clip(cid, status="rejected")
+                elif body.action == "restore":
+                    has = c.get("out_path") and Path(c["out_path"]).exists()
+                    store.update_clip(cid, status="review" if has else "queued")
+                elif body.action == "posted":
+                    if c["status"] != "approved":
+                        raise ValueError("not approved yet")
+                    worker.posted(cid)
+                elif body.action == "unpost":
+                    if c["status"] != "posted":
+                        raise ValueError("not posted")
+                    worker.unpost(cid)
+                else:
+                    raise ValueError(f"unknown action {body.action}")
+                done.append(cid)
+            except (HTTPException, ValueError, OSError) as e:
+                errors.append({"id": cid, "error": getattr(e, "detail", None) or str(e)})
+        worker.wake()
+        return {"done": done, "errors": errors}
+
+    @app.post("/api/clips/export")
+    def export(body: Ids):
+        """Download several clips at once: one zip, each video with its caption .txt, by campaign."""
+        import re
+        import time as _time
+        import zipfile
+        from studio.sync import safe
+        items = [c for c in (store.clip(i) for i in body.ids) if c and c.get("out_path") and Path(c["out_path"]).exists()]
+        if not items:
+            raise HTTPException(400, "none of these clips has a finished video")
+        exp = store.root / "exports"
+        exp.mkdir(exist_ok=True)
+        for old in exp.glob("clips-*.zip"):                 # exports are temporary
+            if _time.time() - old.stat().st_mtime > 86400:
+                old.unlink(missing_ok=True)
+        name = f"clips-{_time.strftime('%Y%m%d-%H%M%S')}-{len(items)}.zip"
+        with zipfile.ZipFile(exp / name, "w", zipfile.ZIP_STORED) as z:   # videos are already compressed
+            for c in items:
+                p = Path(c["out_path"])
+                arc = f"{safe(c['campaign'])}/{p.name}"
+                z.write(p, arc)
+                text = caption_text(c["plan"])
+                if text:
+                    z.writestr(re.sub(r"\.mp4$", ".caption.txt", arc), text + "\n")
+        return {"url": auth.sign(f"/api/exports/{name}"), "count": len(items), "bytes": (exp / name).stat().st_size}
+
+    @app.get("/api/exports/{name}")
+    def get_export(name: str):
+        import re
+        p = store.root / "exports" / name
+        if not re.fullmatch(r"clips-[\w-]+\.zip", name) or not p.exists():
+            raise HTTPException(404, "export expired: make it again")
+        return FileResponse(p, media_type="application/zip", filename=name)
+
+    @app.get("/api/overview")
+    def overview():
+        """Everything the home page needs in one call."""
+        import time as _time
+        from studio import gemini_director as gd
+        now = _time.time()
+        week = now - 7 * 86400
+        all_clips = store.clips(limit=2000)
+        per_campaign: dict = {}
+        for c in all_clips:
+            d = per_campaign.setdefault(c["campaign"], {"review": 0, "approved": 0, "posted": 0, "rejected": 0, "total": 0})
+            d["total"] += 1
+            if c["status"] in d:
+                d[c["status"]] += 1
+        recent = []
+        for c in all_clips[:8]:
+            p = c.get("plan") or {}
+            has = bool(c.get("out_path")) and Path(c["out_path"]).exists()
+            recent.append({"id": c["id"], "status": c["status"], "campaign": c["campaign"], "channel": c["channel"],
+                           "hook": (p.get("hook") or {}).get("text") or "", "quality": p.get("quality"),
+                           "updated": c["updated"], "error": c.get("error"),
+                           "thumb_url": (auth.sign(f"/api/clips/{c['id']}/thumb") + f"&v={int(c['updated'])}") if has else None})
+        s = store.settings()
+        models = []
+        for m in gd.MODELS:
+            until = gd._available_at(m)
+            state = "ok" if until <= now else ("out" if gd._exhausted.get(m, 0) + 3600 > now else "busy")
+            models.append({"model": m, "state": state, "until": until if until > now else None})
+        chans = []
+        for camp in store.campaigns():
+            for ch in camp["channels"]:
+                key = f"{ch['platform']}:{ch['login']}"
+                chans.append({"channel": key, "campaign": camp["name"], "active": camp["active"],
+                              "last_checked": store.last_sweep(key) or None})
+        return {
+            "counts": store.counts(),
+            "week": {"made": sum(1 for c in all_clips if c["created"] >= week),
+                     "posted": sum(1 for c in all_clips if c["status"] == "posted" and c["updated"] >= week)},
+            "campaigns": per_campaign, "recent": recent, "channels": chans,
+            "worker": {"status": worker.status, "current": worker.current, "wait_until": worker.director_wait_until or None,
+                       "next_check": worker.next_sweep_at or None, "jobs": len(worker.jobs), "last_sweep": worker.last_sweep},
+            "director": {"mode": s.get("director", "free"), "models": models if s.get("director") == "gemini" else []},
+            "find_mode": s.get("find_mode", "vods"),
+        }
 
     @app.get("/api/clips/{cid}/video")
     def clip_video(cid: int, dl: int = 0):
@@ -451,11 +590,14 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     return app
 
 
+def caption_text(plan: dict | None) -> str:
+    post = (plan or {}).get("post") or {}
+    return "\n\n".join(x for x in [post.get("title", ""), post.get("caption", ""), " ".join(post.get("hashtags") or [])] if x)
+
+
 def worker_caption(store: Store, cid: int) -> None:
     c = store.clip(cid)
-    post = (c["plan"] or {}).get("post") or {}
-    text = "\n\n".join(x for x in [post.get("title", ""), post.get("caption", ""), " ".join(post.get("hashtags") or [])] if x)
-    Path(c["out_path"]).with_suffix(".caption.txt").write_text(text + "\n", encoding="utf-8")
+    Path(c["out_path"]).with_suffix(".caption.txt").write_text(caption_text(c["plan"]) + "\n", encoding="utf-8")
 
 
 def main(root: str = "studio_data", port: int = 8790, open_browser: bool = True) -> None:

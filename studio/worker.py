@@ -46,6 +46,7 @@ class Worker:
         self.last_sweep: dict = {}
         self._sweep_now = False
         self.director_wait_until = 0.0  # Gemini busy / out of quota: hold editing until then
+        self.next_sweep_at = 0.0        # when the next finished-streams check runs
 
     # ---- control --------------------------------------------------------------
     def start(self) -> None:
@@ -74,6 +75,7 @@ class Worker:
                     r = self.sweep_once()
                     retry = 600 if r.get("errors") and not r.get("vods") else float(s.get("sweep_hours") or 2) * 3600
                     next_sweep = time.time() + retry
+                    self.next_sweep_at = next_sweep
             elif s.get("server_url") and time.time() >= next_sync:
                 r = self.sync_once()
                 # a failed check (e.g. the watcher on this PC is still starting) is retried soon
@@ -304,4 +306,16 @@ class Worker:
             if f.exists():
                 shutil.move(str(f), posted / f.name)
         self.store.update_clip(cid, status="posted", out_path=str(posted / src.name))
+        return self.store.clip(cid)
+
+    def unpost(self, cid: int) -> dict:
+        """Undo "Mark posted": back to ready/ with its caption file."""
+        clip = self.store.clip(cid)
+        src = Path(clip["out_path"])
+        ready = src.parent.parent / "ready"
+        ready.mkdir(parents=True, exist_ok=True)
+        for f in (src, src.with_suffix(".caption.txt")):
+            if f.exists():
+                shutil.move(str(f), ready / f.name)
+        self.store.update_clip(cid, status="approved", out_path=str(ready / src.name))
         return self.store.clip(cid)

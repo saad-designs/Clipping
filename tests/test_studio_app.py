@@ -183,6 +183,32 @@ class DashboardTests(unittest.TestCase):
         ready = Path(r["out_path"])
         self.assertEqual(ready.parent.name, "ready")
         self.assertIn("#ad", ready.with_suffix(".caption.txt").read_text())
+
+        # thumbnail (signed, no login) and "Download all" as one zip with the caption next to the video
+        listed = self.client.get("/api/clips?status=approved").json()[0]
+        t = anon.get(listed["thumb_url"])
+        self.assertEqual((t.status_code, t.headers["content-type"]), (200, "image/jpeg"))
+        ex = self.client.post("/api/clips/export", json={"ids": [cid, 99999]}).json()
+        self.assertEqual(ex["count"], 1)
+        import io, zipfile
+        z = zipfile.ZipFile(io.BytesIO(anon.get(ex["url"]).content))
+        names = z.namelist()
+        self.assertTrue(any(n.endswith(".mp4") for n in names) and any(n.endswith(".caption.txt") for n in names))
+        self.assertIn("#ad", z.read(next(n for n in names if n.endswith(".txt"))).decode())
+        self.assertEqual(anon.get("/api/exports/studio.db").status_code, 401)        # no signed link
+        self.assertEqual(self.client.get("/api/exports/studio.db").status_code, 404)  # only export zips, ever
+
+        # bulk: posted, then undo
+        b = self.client.post("/api/clips/bulk", json={"ids": [cid, 99999], "action": "posted"}).json()
+        self.assertEqual((b["done"], len(b["errors"])), ([cid], 1))
+        self.assertEqual(Path(self.store.clip(cid)["out_path"]).parent.name, "posted")
+        self.client.post("/api/clips/bulk", json={"ids": [cid], "action": "unpost"})
+        self.assertEqual(self.store.clip(cid)["status"], "approved")
+        self.assertTrue(Path(self.store.clip(cid)["out_path"]).with_suffix(".caption.txt").exists())
+        ov = self.client.get("/api/overview").json()
+        self.assertEqual(ov["counts"]["approved"], 1)
+        self.assertEqual(ov["recent"][0]["id"], cid)
+
         r = self.client.post(f"/api/clips/{cid}/posted").json()
         self.assertEqual(Path(r["out_path"]).parent.name, "posted")
 

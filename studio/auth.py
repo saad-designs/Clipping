@@ -20,8 +20,8 @@ TOKEN_DAYS = 30
 MEDIA_HOURS = 6
 MAX_FAILS, LOCK_MINUTES = 5, 10
 PUBLIC = {"/api/login", "/api/ping"}
-SIGNED_PREFIXES = ("/api/clips/", "/api/campaigns/")       # media under these accept ?sig=
-SIGNED_SUFFIXES = ("/video", "/asset/logo", "/frame")
+SIGNED_PREFIXES = ("/api/clips/", "/api/campaigns/", "/api/exports/")   # media under these accept ?sig=
+SIGNED_SUFFIXES = ("/video", "/thumb", "/asset/logo", "/frame", ".zip")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, label TEXT NOT NULL, created REAL NOT NULL,
