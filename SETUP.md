@@ -26,10 +26,10 @@ Open `C:\Clipping\windows` and double-click **`setup.bat`**.
 - ✅ It ends with **"Setup finished."**
 
 ## 3. Start (every day)
-Double-click **`Start Clipping.bat`**. Your browser opens **Clipping Studio** at http://localhost:8790. Keep the black window open.
+Double-click **`Start Loose Cut.bat`**. Your browser opens **Loose Cut** at http://localhost:8790. Keep the black window open.
 
 ## 4. Settings (1 min)
-In Clipping Studio → **Settings**:
+In Loose Cut → **Settings**:
 - **How should Studio find hype moments?** → **From finished streams** (already selected).
 - **Check every:** 2 hours is fine. **First time, look back:** 3 days.
 - **Director:** **Free (built-in)**.

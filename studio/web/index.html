@@ -3,48 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Clipping Studio</title>
+<title>Loose Cut</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#0e0f13">
+<meta name="theme-color" content="#121110">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%23121110'/%3E%3Cpath fill='%23FF5B1F' fill-rule='evenodd' d='M35.5 21H24a8 8 0 0 0-8 8v37.6a8 8 0 0 0 8 8h11.5v-7.8h-5.6V29h5.6zM21.3 41h3.2v13.4h-3.2z'/%3E%3Cpath fill='%23F3EFE6' fill-rule='evenodd' transform='translate(-6 2) rotate(16 74 48)' d='M64.5 21H76a8 8 0 0 1 8 8v37.6a8 8 0 0 1-8 8H64.5v-7.8h5.6V29h-5.6zM75.5 41h3.2v13.4h-3.2z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Russo+One&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
 /* =========================================================================================
-   Clipping Studio dashboard.
-   Dark-first "editing suite" look: graphite surfaces, one warm accent (record red), status
-   colours only where they carry meaning. 4px spacing grid. Space Grotesk for headings and
-   numbers, Inter for everything else.
+   Loose Cut dashboard.
+   Brand: ink #121110, orange #FF5B1F, cream #F3EFE6 (from the logo). Dark-first on warm ink,
+   orange only for the one thing that matters on a screen (primary action, what needs you),
+   status colours only where they carry meaning. Russo One (blocky, like the wordmark) for
+   the wordmark, page titles and big numbers; Space Grotesk for section headings; Inter for
+   everything else. 4px spacing grid.
    Layout: sidebar (desktop) / bottom tabs (phone) · page header with actions · content.
-   Clips are 9:16 tiles; clicking one opens the inspector (player + actions + tabs).
+   Clips live in folders (by campaign or streamer); clicking one opens the inspector.
    ========================================================================================= */
 :root {
-  --bg: #0e0f13; --surface: #16181e; --raised: #1c1f27; --sunken: #0b0c0f; --hover: #232733;
-  --fg: #eceef3; --fg-2: #b4b9c6; --muted: #858b9a; --line: #262a34; --line-2: #333845;
-  --accent: #ff4d3d; --accent-2: #ff7a6b; --accent-soft: rgb(255 77 61 / .14); --on-accent: #fff;
-  --good: #3ccf7e; --good-soft: rgb(60 207 126 / .14); --warn: #f2b44a; --warn-soft: rgb(242 180 74 / .14);
-  --bad: #ff6b6b; --bad-soft: rgb(255 107 107 / .14); --info: #7aa7ff; --info-soft: rgb(122 167 255 / .14);
-  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px rgb(0 0 0 / .28);
+  --bg: #121110; --surface: #1a1917; --raised: #22201d; --sunken: #0c0b0a; --hover: #2a2824;
+  --fg: #f3efe6; --fg-2: #cbc5b9; --muted: #918b80; --line: #2b2925; --line-2: #3b3833;
+  --accent: #ff5b1f; --accent-2: #ff7a45; --accent-ink: #ff7a45; --accent-soft: rgb(255 91 31 / .14); --on-accent: #121110;
+  --good: #4fd18b; --good-soft: rgb(79 209 139 / .13); --warn: #f2b44a; --warn-soft: rgb(242 180 74 / .14);
+  --bad: #ff6b6b; --bad-soft: rgb(255 107 107 / .14); --info: #8db4ff; --info-soft: rgb(141 180 255 / .13);
+  --shadow: 0 1px 2px rgb(0 0 0 / .45), 0 10px 28px rgb(0 0 0 / .32);
   --r-sm: 8px; --r: 12px; --r-lg: 16px;
+  --font-brand: "Russo One", "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-data: ui-monospace, "SF Mono", Consolas, monospace;
-  --side: 236px; color-scheme: dark;
+  --side: 240px; color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #f4f5f8; --surface: #ffffff; --raised: #f7f8fa; --sunken: #eceef2; --hover: #eef0f4;
-  --fg: #14161c; --fg-2: #3c4250; --muted: #6a7080; --line: #e1e4ea; --line-2: #d2d6de;
-  --accent: #e5392a; --accent-2: #c42a1d; --accent-soft: rgb(229 57 42 / .1);
-  --good: #17904f; --good-soft: rgb(23 144 79 / .1); --warn: #a86a00; --warn-soft: rgb(168 106 0 / .1);
-  --bad: #c93434; --bad-soft: rgb(201 52 52 / .09); --info: #2f62c7; --info-soft: rgb(47 98 199 / .09);
-  --shadow: 0 1px 2px rgb(16 24 40 / .06), 0 8px 24px rgb(16 24 40 / .08); color-scheme: light;
+  --bg: #f3efe6; --surface: #fbf9f4; --raised: #f6f2ea; --sunken: #ebe5d9; --hover: #ece6da;
+  --fg: #121110; --fg-2: #3a3631; --muted: #6e685e; --line: #e0d9cb; --line-2: #d1c9b8;
+  --accent: #ff5b1f; --accent-2: #f04c10; --accent-ink: #c2410c; --accent-soft: rgb(255 91 31 / .12); --on-accent: #121110;
+  --good: #16864a; --good-soft: rgb(22 134 74 / .1); --warn: #9a6100; --warn-soft: rgb(154 97 0 / .1);
+  --bad: #c03030; --bad-soft: rgb(192 48 48 / .09); --info: #2c5fc0; --info-soft: rgb(44 95 192 / .09);
+  --shadow: 0 1px 2px rgb(40 30 10 / .06), 0 10px 28px rgb(40 30 10 / .08); color-scheme: light;
 }
 @media (prefers-color-scheme: light) { :root:not([data-theme]) {
-  --bg: #f4f5f8; --surface: #ffffff; --raised: #f7f8fa; --sunken: #eceef2; --hover: #eef0f4;
-  --fg: #14161c; --fg-2: #3c4250; --muted: #6a7080; --line: #e1e4ea; --line-2: #d2d6de;
-  --accent: #e5392a; --accent-2: #c42a1d; --accent-soft: rgb(229 57 42 / .1);
-  --good: #17904f; --good-soft: rgb(23 144 79 / .1); --warn: #a86a00; --warn-soft: rgb(168 106 0 / .1);
-  --bad: #c93434; --bad-soft: rgb(201 52 52 / .09); --info: #2f62c7; --info-soft: rgb(47 98 199 / .09);
-  --shadow: 0 1px 2px rgb(16 24 40 / .06), 0 8px 24px rgb(16 24 40 / .08); color-scheme: light; } }
+  --bg: #f3efe6; --surface: #fbf9f4; --raised: #f6f2ea; --sunken: #ebe5d9; --hover: #ece6da;
+  --fg: #121110; --fg-2: #3a3631; --muted: #6e685e; --line: #e0d9cb; --line-2: #d1c9b8;
+  --accent: #ff5b1f; --accent-2: #f04c10; --accent-ink: #c2410c; --accent-soft: rgb(255 91 31 / .12); --on-accent: #121110;
+  --good: #16864a; --good-soft: rgb(22 134 74 / .1); --warn: #9a6100; --warn-soft: rgb(154 97 0 / .1);
+  --bad: #c03030; --bad-soft: rgb(192 48 48 / .09); --info: #2c5fc0; --info-soft: rgb(44 95 192 / .09);
+  --shadow: 0 1px 2px rgb(40 30 10 / .06), 0 10px 28px rgb(40 30 10 / .08); color-scheme: light; } }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -59,9 +63,10 @@ svg.i.sm { width: 15px; height: 15px; }
 .app { display: grid; grid-template-columns: var(--side) 1fr; min-height: 100%; }
 .side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; padding: 18px 12px;
   background: var(--surface); border-right: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 10px; padding: 2px 10px 18px; font: 700 17px var(--font-display); letter-spacing: -.01em; }
-.brand .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: var(--on-accent); }
-.brand .logo svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 10px 20px; text-decoration: none; color: var(--fg); }
+.brand .mark { width: 34px; height: 34px; flex: none; }
+.brand .word { font: 400 19px/1 var(--font-brand); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.mark .l { fill: var(--accent); } .mark .r { fill: var(--fg); }
 .nav-sep { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 14px 10px 6px; }
 .nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); color: var(--fg-2); text-decoration: none; font-weight: 500; }
 .nav a:hover { background: var(--hover); color: var(--fg); }
@@ -74,7 +79,7 @@ svg.i.sm { width: 15px; height: 15px; }
 .side-tools { display: flex; gap: 6px; }
 main { min-width: 0; padding: 26px 32px 96px; max-width: 1440px; width: 100%; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
-.page-head h1 { font: 700 26px/1.15 var(--font-display); letter-spacing: -.02em; margin: 0; }
+.page-head h1 { font: 400 27px/1.15 var(--font-brand); letter-spacing: .005em; margin: 0; }
 .page-head p { margin: 6px 0 0; color: var(--muted); max-width: 70ch; }
 .head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 h2 { font: 600 16px var(--font-display); margin: 0; letter-spacing: -.01em; }
@@ -115,7 +120,7 @@ kbd { font: 11.5px var(--font-data); border: 1px solid var(--line-2); border-bot
 .chip.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .chip.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
 .chip.info { background: var(--info-soft); color: var(--info); border-color: transparent; }
-.chip.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.chip.accent { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ok { background: var(--good); } .dot.busy { background: var(--warn); animation: pulse 1.4s infinite; } .dot.err { background: var(--bad); }
 @keyframes pulse { 50% { opacity: .35; } }
@@ -131,10 +136,10 @@ kbd { font: 11.5px var(--font-data); border: 1px solid var(--line-2); border-bot
 .stat { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); text-decoration: none; color: inherit; transition: border-color .12s, background .12s; }
 a.stat:hover { border-color: var(--line-2); background: var(--raised); }
 .stat .lbl { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.stat .val { font: 700 30px/1 var(--font-display); letter-spacing: -.02em; }
+.stat .val { font: 400 32px/1 var(--font-brand); }
 .stat .foot { font-size: 12.5px; color: var(--muted); }
 .stat.hot { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: linear-gradient(180deg, var(--accent-soft), transparent 70%), var(--surface); }
-.stat.hot .val { color: var(--accent); }
+.stat.hot .val { color: var(--accent-ink); }
 .ov-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .stack { display: flex; flex-direction: column; gap: 18px; }
 .list { display: flex; flex-direction: column; }
@@ -185,6 +190,40 @@ a.stat:hover { border-color: var(--line-2); background: var(--raised); }
 .tile-body .t { text-transform: none; }
 .noposter { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: 12px; text-align: center; padding: 12px; }
 
+/* filters */
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; padding: 10px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.filters .grow { flex: 1; }
+.search { position: relative; flex: 1 1 240px; max-width: 360px; }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search input { padding-left: 34px; min-height: 36px; }
+.fsel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fsel select { width: auto; min-height: 36px; padding: 7px 10px; font-size: 13px; }
+.fsel select.on, .pillchk.on { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.pillchk { min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--sunken); font-size: 13px; white-space: nowrap; }
+.count { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+.crumbs { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.crumbs a { color: var(--muted); text-decoration: none; } .crumbs a:hover { color: var(--fg); }
+.crumbs span { color: var(--fg-2); }
+/* folders */
+.folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.folder { position: relative; display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); overflow: hidden; cursor: pointer;
+  transition: border-color .12s, transform .12s, box-shadow .12s; }
+.folder:hover { border-color: var(--line-2); transform: translateY(-2px); box-shadow: var(--shadow); }
+.folder:hover .ft svg { color: var(--accent); }
+.fstack { position: relative; height: 170px; background: linear-gradient(180deg, var(--raised), var(--surface)); overflow: hidden; border-bottom: 1px solid var(--line); }
+.fstack img { position: absolute; bottom: -24px; width: 96px; aspect-ratio: 9/16; object-fit: cover; border-radius: 10px; border: 2px solid var(--surface); box-shadow: var(--shadow);
+  left: calc(50% - 48px + var(--o) * 66px); transform: rotate(calc(var(--o) * 7deg)) translateY(calc(var(--o) * var(--o) * 6px - 6px)); transition: transform .2s; }
+.folder:hover .fstack img { transform: rotate(calc(var(--o) * 11deg)) translateX(calc(var(--o) * 8px)) translateY(calc(var(--o) * var(--o) * 6px - 12px)); }
+.fstack .noposter { height: 100%; }
+.fbody { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ft { display: flex; align-items: center; gap: 8px; font: 600 15px var(--font-display); }
+.ft span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft svg { color: var(--muted); transition: color .12s; }
+.fs { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fago { margin-left: auto; font-size: 12px; color: var(--muted); }
+.fdl { position: absolute; top: 10px; right: 10px; background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(4px); }
+
 /* selection bar */
 .selbar { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30;
   display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--raised); border: 1px solid var(--line-2); box-shadow: var(--shadow); max-width: calc(100vw - 24px); overflow-x: auto; }
@@ -220,7 +259,7 @@ a.stat:hover { border-color: var(--line-2); background: var(--raised); }
 .note.bad { background: var(--bad-soft); border-color: transparent; color: var(--fg); }
 .moves { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .moves li { display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--line); font-size: 13.5px; }
-.moves li .k { font: 600 12px var(--font-data); color: var(--accent); white-space: nowrap; padding-top: 1px; min-width: 74px; }
+.moves li .k { font: 600 12px var(--font-data); color: var(--accent-ink); white-space: nowrap; padding-top: 1px; min-width: 74px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
 .fact { padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--line); }
 .fact .k { font-size: 11.5px; color: var(--muted); }
@@ -285,8 +324,8 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
 .pick .box { position: absolute; border: 3px solid #39ff6a; background: rgb(57 255 106 / .15); pointer-events: none; }
 .gate { position: fixed; inset: 0; background: radial-gradient(1200px 600px at 50% -10%, var(--accent-soft), transparent 60%), var(--bg); display: grid; place-items: center; z-index: 80; padding: 16px; overflow-y: auto; }
 .gatecard { max-width: 420px; width: 100%; display: flex; flex-direction: column; gap: 14px; padding: 28px; box-shadow: var(--shadow); }
-.gatecard .brand { padding: 0 0 6px; }
-.gatecard h1 { font: 700 22px var(--font-display); margin: 0; letter-spacing: -.01em; }
+.gatecard .brand { padding: 0 0 8px; }
+.gatecard h1 { font: 400 22px var(--font-brand); margin: 0; }
 .gatecard p { margin: 0; color: var(--muted); }
 .gform { display: flex; flex-direction: column; gap: 12px; }
 .gmsg { color: var(--bad); margin: 0; min-height: 1em; font-size: 13px; }
@@ -313,9 +352,12 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
   .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
   .tabbar a, .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: 600 11px var(--font-body); text-decoration: none; min-height: 0; }
-  .tabbar [aria-current="page"] { color: var(--accent); }
+  .tabbar [aria-current="page"] { color: var(--accent-ink); }
   .tabbar .n { position: absolute; top: 0; left: calc(50% + 6px); font: 700 10px var(--font-data); background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 1px 5px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .folders { grid-template-columns: minmax(0, 1fr); }
+  .search { max-width: none; flex-basis: 100%; }
+  .filters .seg { width: 100%; } .filters .seg button { flex: 1; padding: 6px 6px; font-size: 12px; }
   .tile-actions { flex-wrap: wrap; }
   .inspector { width: 100vw; border-left: 0; }
   .ins-body { padding: 14px; }
@@ -358,15 +400,20 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-select" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 100 100">
+      <path style="fill: var(--accent)" fill-rule="evenodd" d="M35.5 21H24a8 8 0 0 0-8 8v37.6a8 8 0 0 0 8 8h11.5v-7.8h-5.6V29h5.6zM21.3 41h3.2v13.4h-3.2z"/>
+      <path style="fill: var(--fg)" fill-rule="evenodd" transform="translate(-6 2) rotate(16 74 48)" d="M64.5 21H76a8 8 0 0 1 8 8v37.6a8 8 0 0 1-8 8H64.5v-7.8h5.6V29h-5.6zM75.5 41h3.2v13.4h-3.2z"/>
+    </symbol>
   </defs>
 </svg>
 
 <div class="app">
   <aside class="side" aria-label="Main">
-    <div class="brand"><span class="logo"><svg><use href="#i-logo"/></svg></span>Clipping Studio</div>
+    <a class="brand" href="#overview" aria-label="Loose Cut, overview"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg><span class="word">Loose Cut</span></a>
     <nav class="nav" aria-label="Sections">
       <a href="#overview" data-page="overview"><svg class="i"><use href="#i-home"/></svg>Overview</a>
       <div class="nav-sep">Clips</div>
@@ -430,7 +477,7 @@ const chan = (c) => (c.channel || c.source || "").replace(/^(twitch|kick|youtube
 const captionText = (c) => { const post = c.plan?.post || {}; return [post.title, post.caption, (post.hashtags || []).join(" ")].filter(Boolean).join("\n\n"); };
 
 /* ========================================================================== connection
-   Served by Studio (same address) or from anywhere (Vercel) talking to the PC.
+   Served by Loose Cut on the PC (same address) or from anywhere (Vercel) talking to the PC.
    Every API call carries the login token; videos and pictures use signed links. */
 const SAME = !!window.STUDIO_SAME_ORIGIN;
 const ls = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
@@ -485,15 +532,15 @@ function showGate(kind, msg = "") {
   closeInspector();
   const addr = `<label class="f">Your PC's address <span class="hint">The https address Tailscale gave your PC (it ends in .ts.net).</span>
       <input name="addr" type="url" required placeholder="https://your-pc.tail1234.ts.net" value="${esc(BASE)}" autocomplete="url"></label>`;
-  const brand = `<div class="brand"><span class="logo"><svg><use href="#i-logo"/></svg></span>Clipping Studio</div>`;
+  const brand = `<div class="brand"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg><span class="word">Loose Cut</span></div>`;
   const forms = {
-    connect: `${brand}<h1>Connect to your PC</h1><p>Studio runs on your PC. This page shows it from anywhere while the PC is on.</p>
+    connect: `${brand}<h1>Connect to your PC</h1><p>Loose Cut runs on your PC. This page shows it from anywhere while the PC is on.</p>
       <form id="gform" class="gform">${addr}<label class="f">Dashboard password <input name="pw" type="password" required autocomplete="current-password"></label>
       <button class="primary" type="submit">Connect</button></form>`,
-    login: `${brand}<h1>Sign in</h1><p>${SAME ? "Enter the dashboard password you set in Settings." : `Studio on <b>${esc(BASE)}</b>.`}</p>
+    login: `${brand}<h1>Sign in</h1><p>${SAME ? "Enter the dashboard password you set in Settings." : `Loose Cut on <b>${esc(BASE)}</b>.`}</p>
       <form id="gform" class="gform"><label class="f">Dashboard password <input name="pw" type="password" required autocomplete="current-password"></label>
       <button class="primary" type="submit">Sign in</button>${SAME ? "" : `<button type="button" class="ghost" data-gate="connect">Use a different PC address</button>`}</form>`,
-    offline: `${brand}<h1>Your PC is offline</h1><p>Studio isn't reachable${SAME ? "" : ` at <b>${esc(BASE)}</b>`}. Clips, editing and this dashboard live on your PC, so they're here only while it's on and Studio is running (double-click <b>Start Clipping</b>).</p>
+    offline: `${brand}<h1>Your PC is offline</h1><p>Loose Cut isn't reachable${SAME ? "" : ` at <b>${esc(BASE)}</b>`}. Clips, editing and this dashboard live on your PC, so they're here only while it's on and Loose Cut is running (double-click <b>Start Loose Cut</b>).</p>
       <div class="gform"><button class="primary" data-gate="retry">${icon("refresh", "sm")}Try again</button>${SAME ? "" : `<button class="ghost" data-gate="connect">Change PC address</button>`}</div>`,
   };
   g.innerHTML = `<div class="card gatecard">${forms[kind] || forms.login}<p class="gmsg" role="alert">${esc(msg)}</p></div>`;
@@ -504,7 +551,7 @@ async function boot() {
   if (!SAME && !BASE) return showGate("connect");
   let ping;
   try { ping = await (await fetch(BASE + "/api/ping")).json(); } catch { return showGate("offline"); }
-  if (ping.app !== "clipping-studio") return showGate("connect", "That address isn't Clipping Studio.");
+  if (ping.app !== "clipping-studio") return showGate("connect", "That address isn't Loose Cut.");
   if (!TOKEN) return showGate("login", ping.password_set ? "" : "No dashboard password yet: set one in Settings on your PC first.");
   hideGate();
   try { await refreshState(); } catch {}
@@ -514,7 +561,12 @@ async function boot() {
 /* ========================================================================== state + nav */
 let page = "overview", seq = 0, cache = {}, selecting = false;
 const sel = new Set();
-let filter = { campaign: "", sort: "new" }, queueTab = "active", editing = null, campaigns = [];
+let folder = null, queueTab = "active", editing = null, campaigns = [];
+/* #ready  or  #ready/<folder name>: folders get their own address, so Back works */
+function route() {
+  const [p, ...rest] = (location.hash || "#overview").slice(1).split("/");
+  return { page: PAGES[p] ? p : "overview", folder: rest.length ? decodeURIComponent(rest.join("/")) : null };
+}
 async function refreshState() {
   const s = await api("/api/state");
   cache.state = s;
@@ -529,9 +581,9 @@ async function refreshState() {
 const PAGES = { overview: renderOverview, review: renderReview, ready: renderReady, posted: renderPosted, queue: renderQueue,
                 campaigns: renderCampaigns, server: renderServer, prefs: renderPrefs };
 async function render() {
-  const want = (location.hash || "#overview").slice(1);
-  if (want !== page) { selecting = false; sel.clear(); }
-  page = PAGES[want] ? want : "overview";
+  const r = route();
+  if (r.page !== page || r.folder !== folder) { selecting = false; sel.clear(); }
+  page = r.page; folder = r.folder;
   $$("[data-page]").forEach((a) => a.dataset.page === page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   $("#more").hidden = true;
   const my = ++seq;                     // a slower, older render must not overwrite a newer page
@@ -568,9 +620,9 @@ async function renderOverview(out) {
       <div class="card"><div class="card-head"><h2>Right now</h2>${w.next_check ? `<span class="chip">${icon("clock", "sm")}Next stream check ${until(w.next_check)}</span>` : ""}</div>
         <div class="pipeline"><span class="dot ${busy ? "busy" : "ok"}"></span><div class="grow" style="flex:1;min-width:0">
           <div class="t">${busy ? esc(w.status) : "Idle: nothing to do"}</div>
-          <div class="s" style="font-size:12.5px;color:var(--muted)">${w.wait_until ? `Gemini is busy or out of today's free quota; editing resumes about ${clock(w.wait_until)}.` : c.queued + c.editing ? `${c.queued + c.editing} clip${c.queued + c.editing > 1 ? "s" : ""} in the queue` : "New clips appear here as Studio finds them."}</div></div>
+          <div class="s" style="font-size:12.5px;color:var(--muted)">${w.wait_until ? `Gemini is busy or out of today's free quota; editing resumes about ${clock(w.wait_until)}.` : c.queued + c.editing ? `${c.queued + c.editing} clip${c.queued + c.editing > 1 ? "s" : ""} in the queue` : "New clips appear here as Loose Cut finds them."}</div></div>
           ${c.queued + c.editing + c.failed ? `<a class="btn sm" href="#queue">Open queue</a>` : ""}</div>
-        ${models.length ? `<h3 style="margin:16px 0 2px">Gemini models (free tier)</h3><p style="margin:0 0 8px;font-size:12px;color:var(--muted)">As of the last request since Studio started. Each top model allows about 20 requests a day.</p><div class="list">${models.map((m) => `<div class="li"><div class="grow"><div class="t" style="font-weight:500">${esc(m.model)}</div></div>
+        ${models.length ? `<h3 style="margin:16px 0 2px">Gemini models (free tier)</h3><p style="margin:0 0 8px;font-size:12px;color:var(--muted)">As of the last request since Loose Cut started. Each top model allows about 20 requests a day.</p><div class="list">${models.map((m) => `<div class="li"><div class="grow"><div class="t" style="font-weight:500">${esc(m.model)}</div></div>
           <span class="chip ${mState[m.state][0]}">${mState[m.state][1]}${m.until ? ` · until ${clock(m.until)}` : ""}</span></div>`).join("")}</div>` : ""}
       </div>
       <div class="card"><div class="card-head"><h2>Latest clips</h2><a href="#review">All clips ${icon("right", "sm")}</a></div>
@@ -604,28 +656,78 @@ function statusChip(s) {
 
 /* ========================================================================== clip grids */
 const LISTS = {
-  review: { status: "review", title: "Review", empty: ["review", "Nothing to review", "When Studio finds and edits a moment, it waits here for you."] },
+  review: { status: "review", title: "Review", empty: ["review", "Nothing to review", "When Loose Cut finds and edits a moment, it waits here for you."] },
   ready: { status: "approved", title: "Ready to upload", empty: ["ready", "Nothing ready yet", "Approve clips in Review and they wait here for upload."] },
   posted: { status: "posted", title: "Posted", empty: ["posted", "Nothing posted yet", "Mark clips as posted in Ready to upload and they're kept here."] },
 };
-async function loadList(kind) {
-  let clips = await api(`/api/clips?status=${LISTS[kind].status}`);
-  cache[kind + "_all"] = clips;
-  if (filter.campaign) clips = clips.filter((c) => c.campaign === filter.campaign);
-  if (filter.sort === "quality") clips = [...clips].sort((a, b) => (b.plan?.quality ?? 0) - (a.plan?.quality ?? 0));
-  if (filter.sort === "old") clips = [...clips].reverse();
-  cache[kind] = clips;
-  return clips;
+/* ---- view settings per page: folders, search, filters, sort (remembered in this browser) ---- */
+const VIEW_DEFAULT = { group: "campaign", q: "", minq: "", len: "", when: "", vc: false, sort: "new" };
+const SORTS = { new: "Newest first", old: "Oldest first", quality: "Best quality", long: "Longest", short: "Shortest" };
+function view(kind) {
+  cache.views ??= {};
+  if (!cache.views[kind]) { let saved = {}; try { saved = JSON.parse(ls.get("lc_view_" + kind) || "{}"); } catch {}
+    cache.views[kind] = { ...VIEW_DEFAULT, ...saved, q: "" }; }
+  return cache.views[kind];
 }
-function toolbar(kind, clips) {
-  const all = cache[kind + "_all"] || [];
-  const camps = [...new Set(all.map((c) => c.campaign))];
-  return `<div class="toolbar">
-    ${camps.length > 1 ? `<select id="f-camp" aria-label="Campaign"><option value="">All campaigns</option>${camps.map((n) => `<option ${n === filter.campaign ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
-    <div class="seg" role="group" aria-label="Sort">${[["new", "Newest"], ["quality", "Best first"], ["old", "Oldest"]].map(([k, l]) => `<button type="button" data-sort="${k}" aria-pressed="${filter.sort === k}">${l}</button>`).join("")}</div>
+function saveView(kind) { const { q, ...keep } = view(kind); ls.set("lc_view_" + kind, JSON.stringify(keep)); }
+const filtersOn = (v) => !!(v.q || v.minq || v.len || v.when || v.vc);
+const groupOf = (c, g) => g === "streamer" ? chan(c) : c.campaign;
+const when = (c, kind) => kind === "review" ? c.created : c.updated;
+function applyView(clips, v, kind) {
+  let out = clips;
+  if (v.q) { const q = v.q.toLowerCase();
+    out = out.filter((c) => [c.plan?.hook?.text, c.channel, c.campaign, c.plan?.post?.caption, c.plan?.post?.title, c.meta?.vod_title].join(" ").toLowerCase().includes(q)); }
+  if (v.minq) out = out.filter((c) => (c.plan?.quality ?? 0) >= +v.minq);
+  if (v.len) out = out.filter((c) => { const n = lengthOf(c.plan) ?? 0; return v.len === "short" ? n < 30 : v.len === "mid" ? n >= 30 && n <= 45 : n > 45; });
+  if (v.when) { const cut = Date.now() / 1000 - { today: 86400, week: 7 * 86400, month: 30 * 86400 }[v.when]; out = out.filter((c) => when(c, kind) >= cut); }
+  if (v.vc) out = out.filter((c) => c.meta?.viewer_clips);
+  const by = { new: (a, b) => when(b, kind) - when(a, kind), old: (a, b) => when(a, kind) - when(b, kind),
+               quality: (a, b) => (b.plan?.quality ?? 0) - (a.plan?.quality ?? 0) || when(b, kind) - when(a, kind),
+               long: (a, b) => (lengthOf(b.plan) ?? 0) - (lengthOf(a.plan) ?? 0), short: (a, b) => (lengthOf(a.plan) ?? 0) - (lengthOf(b.plan) ?? 0) }[v.sort] || (() => 0);
+  return [...out].sort(by);
+}
+async function loadList(kind) {
+  const all = await api(`/api/clips?status=${LISTS[kind].status}`);
+  const v = view(kind);
+  cache[kind + "_all"] = all;
+  const shown = applyView(all, v, kind);
+  cache[kind + "_shown"] = shown;
+  // what the inspector steps through and "select all" covers: the open folder, or everything shown
+  cache[kind] = folder && v.group !== "none" ? shown.filter((c) => groupOf(c, v.group) === folder) : shown;
+  return shown;
+}
+function toolbar(kind) {
+  const v = view(kind), inGrid = !(v.group !== "none" && !folder);
+  const opt = (map, cur) => Object.entries(map).map(([k, l]) => `<option value="${k}" ${String(cur) === k ? "selected" : ""}>${l}</option>`).join("");
+  return `<div class="filters">
+    <div class="search">${icon("search", "sm")}<input id="f-q" type="search" placeholder="Search hooks, streamers, captions…" value="${esc(v.q)}" aria-label="Search clips"></div>
+    <div class="seg" role="group" aria-label="Folders">${[["campaign", "By campaign"], ["streamer", "By streamer"], ["none", "All clips"]].map(([k, l]) =>
+      `<button type="button" data-group="${k}" aria-pressed="${v.group === k}">${k === "none" ? icon("grid", "sm") : icon("folder", "sm")}${l}</button>`).join("")}</div>
+    <div class="fsel">
+      <select id="f-sort" aria-label="Sort">${opt(SORTS, v.sort)}</select>
+      <select id="f-minq" aria-label="Quality" class="${v.minq ? "on" : ""}">${opt({ "": "Any quality", 8: "Quality 8+", 7: "Quality 7+", 5: "Quality 5+" }, v.minq)}</select>
+      <select id="f-len" aria-label="Length" class="${v.len ? "on" : ""}">${opt({ "": "Any length", short: "Under 30 s", mid: "30–45 s", long: "Over 45 s" }, v.len)}</select>
+      <select id="f-when" aria-label="Added" class="${v.when ? "on" : ""}">${opt({ "": "Any time", today: "Last 24 h", week: "Last 7 days", month: "Last 30 days" }, v.when)}</select>
+      <label class="chk pillchk ${v.vc ? "on" : ""}"><input type="checkbox" id="f-vc" ${v.vc ? "checked" : ""}> 🎬 Viewers clipped it</label>
+      ${filtersOn(v) ? `<button type="button" class="ghost sm" id="f-clear">${icon("x", "sm")}Clear filters</button>` : ""}
+    </div>
     <span class="grow"></span>
-    ${clips.length ? `<button type="button" id="selmode" aria-pressed="${selecting}">${icon("select", "sm")}${selecting ? "Done" : "Select"}</button>` : ""}
+    ${inGrid && (cache[kind] || []).length ? `<button type="button" id="selmode" aria-pressed="${selecting}">${icon("select", "sm")}${selecting ? "Done" : "Select"}</button>` : ""}
   </div>`;
+}
+function folderCard(name, clips, kind) {
+  const latest = Math.max(...clips.map((c) => when(c, kind)));
+  const qs = clips.map((c) => c.plan?.quality).filter((q) => q != null);
+  const avg = qs.length ? (qs.reduce((a, b) => a + b, 0) / qs.length).toFixed(1) : null;
+  const thumbs = clips.filter((c) => c.thumb_url).slice(0, 3);
+  const sub = view(kind).group === "streamer" ? [...new Set(clips.map((c) => c.campaign))].join(", ") : [...new Set(clips.map(chan))].join(", ");
+  return `<article class="folder" data-folder="${esc(name)}" tabindex="0" aria-label="${esc(name)}, ${clips.length} clips">
+    <div class="fstack">${thumbs.map((c, i) => `<img src="${media(c.thumb_url)}" alt="" loading="lazy" style="--o:${i - (thumbs.length - 1) / 2};z-index:${i === Math.floor(thumbs.length / 2) ? 3 : 1}">`).join("") || `<div class="noposter">No previews yet</div>`}</div>
+    <div class="fbody"><div class="ft">${icon("folder", "sm")}<span>${esc(name)}</span></div>
+      <div class="fs">${esc(sub)}</div>
+      <div class="fmeta"><span class="chip">${clips.length} clip${clips.length > 1 ? "s" : ""}</span>${avg ? `<span class="chip">avg ${avg}/10</span>` : ""}<span class="fago">${ago(latest)}</span></div></div>
+    <button class="icon sm fdl" data-fdl="${esc(name)}" title="Download this folder" aria-label="Download ${esc(name)}">${icon("download", "sm")}</button>
+  </article>`;
 }
 function tile(c, kind, i) {
   const p = c.plan || {}, len = lengthOf(p), m = c.meta || {};
@@ -642,16 +744,37 @@ function tile(c, kind, i) {
     ${actions}</article>`;
 }
 async function renderList(kind, out) {
-  const clips = await loadList(kind), L = LISTS[kind];
+  const shown = await loadList(kind), L = LISTS[kind], v = view(kind);
   const total = (cache[kind + "_all"] || []).length;
-  const sub = { review: "Watch each edit, then approve or reject it. Click a clip to open it.",
+  const foldersView = v.group !== "none" && !folder;
+  const list = cache[kind];                                  // clips in the open folder (or all shown)
+  const sub = { review: "Watch each edit, then approve or reject it.",
                 ready: "Approved clips. Download them, paste the caption, and mark them posted.",
-                posted: "Clips you've uploaded, newest first." }[kind];
-  const head = `<div class="page-head"><div><h1>${L.title}</h1><p>${sub}${kind === "review" && clips.length ? ` <kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject` : ""}</p></div>
-    <div class="head-actions">${clips.length && kind !== "review" ? `<button class="${kind === "ready" ? "primary" : ""}" id="dlall">${icon("download", "sm")}Download all (${clips.length})</button>` : ""}
-      ${clips.length && kind === "review" ? `<button id="dlall">${icon("download", "sm")}Download all (${clips.length})</button>` : ""}</div></div>`;
-  out.html = head + (total ? toolbar(kind, clips) : "") + (clips.length ? `<div class="tiles">${clips.map((c, i) => tile(c, kind, i)).join("")}</div>`
-    : total ? empty("flag", "No clips in this campaign", "Pick another campaign above.") : empty(...L.empty));
+                posted: "Clips you've uploaded." }[kind];
+  const crumbs = folder ? `<nav class="crumbs" aria-label="Breadcrumb"><a href="#${kind}">${L.title}</a>${icon("right", "sm")}<span>${esc(folder)}</span></nav>` : "";
+  const dlIds = foldersView ? shown : list;
+  const dlLabel = folder ? "Download folder" : filtersOn(v) ? "Download these" : "Download all";
+  const head = `${crumbs}<div class="page-head"><div><h1>${folder ? esc(folder) : L.title}</h1>
+      <p>${folder ? `${list.length} clip${list.length === 1 ? "" : "s"} in this folder` : sub}${kind === "review" && list.length && !foldersView ? ` · <kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject` : ""}</p></div>
+    <div class="head-actions">${folder ? `<a class="btn ghost" href="#${kind}">${icon("left", "sm")}All folders</a>` : ""}
+      ${dlIds.length ? `<button class="${kind === "ready" ? "primary" : ""}" id="dlall">${icon("download", "sm")}${dlLabel} (${dlIds.length})</button>` : ""}</div></div>`;
+  let body;
+  if (!total) body = empty(...L.empty);
+  else if (!shown.length) body = empty("search", "No clips match", "Try fewer filters.", `<button class="sm" id="f-clear2">Clear filters</button>`);
+  else if (foldersView) {
+    const groups = new Map();
+    for (const c of shown) { const k = groupOf(c, v.group); groups.has(k) ? groups.get(k).push(c) : groups.set(k, [c]); }
+    const ordered = [...groups.entries()].sort((a, b) => Math.max(...b[1].map((c) => when(c, kind))) - Math.max(...a[1].map((c) => when(c, kind))));
+    body = `<p class="count">${shown.length} clip${shown.length === 1 ? "" : "s"} in ${groups.size} folder${groups.size === 1 ? "" : "s"}</p>
+      <div class="folders">${ordered.map(([name, cs]) => folderCard(name, cs, kind)).join("")}</div>`;
+  } else if (!list.length) body = empty("folder", "This folder is empty", filtersOn(v) ? "Nothing here matches your filters." : "Its clips have moved on.", `<a class="btn sm" href="#${kind}">All folders</a>`);
+  else body = `<p class="count">${list.length} clip${list.length === 1 ? "" : "s"}${filtersOn(v) ? " match" : ""} · ${SORTS[v.sort].toLowerCase()}</p>
+      <div class="tiles">${list.map((c, i) => tile(c, kind, i)).join("")}</div>`;
+  out.html = head + (total ? toolbar(kind) : "") + body;
+  out.after = () => {                                          // keep typing in the search box across re-renders
+    const q = $("#f-q");
+    if (q && cache.searchFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  };
 }
 function renderReview(out) { return renderList("review", out); }
 function renderReady(out) { return renderList("ready", out); }
@@ -822,7 +945,7 @@ async function renderQueue(out) {
   out.html = `<div class="page-head"><div><h1>Queue</h1><p>${s.worker && s.worker !== "idle" ? `Now: <b style="color:var(--fg)">${esc(s.worker)}</b>` : "Clips being edited, ones that failed, and ones that were turned down."}</p></div>
     <div class="head-actions"><button id="addtoggle" class="primary">${icon("plus", "sm")}Add a video</button></div></div>
     <div class="card" id="addcard" hidden style="margin-bottom:18px"><div class="card-head"><h2>Add a video yourself</h2></div>
-      <p style="margin:0 0 14px;color:var(--muted)">Paste a VOD or video link (Twitch, Kick, YouTube…) and Studio picks its best moments. Or upload a file: a long video gets its best moments picked; a short clip can be used as it is.</p>
+      <p style="margin:0 0 14px;color:var(--muted)">Paste a VOD or video link (Twitch, Kick, YouTube…) and Loose Cut picks its best moments. Or upload a file: a long video gets its best moments picked; a short clip can be used as it is.</p>
       ${camps.length ? `<form id="ingest" class="grid-f">
         <label class="f">Campaign <select name="campaign" required>${camps.map((c) => `<option>${esc(c.name)}</option>`).join("")}</select></label>
         <label class="f span-2">Link <input name="url" placeholder="https://www.twitch.tv/videos/…"></label>
@@ -852,7 +975,7 @@ async function renderCampaigns(out) {
   if (!editing) editing = campaigns[0]?.slug || "new";
   const c = campaigns.find((x) => x.slug === editing) || null;
   const s = cache.state || {};
-  out.html = `<div class="page-head"><div><h1>Campaigns</h1><p>One per Content Rewards campaign. The director follows the brief for every edit, and Studio checks these streamers for finished streams.</p></div>
+  out.html = `<div class="page-head"><div><h1>Campaigns</h1><p>One per Content Rewards campaign. The director follows the brief for every edit, and Loose Cut checks these streamers for finished streams.</p></div>
     <div class="head-actions">${s.find_mode && s.find_mode !== "vods" && campaigns.length ? `<button id="push">${icon("refresh", "sm")}Restart watcher</button>` : ""}</div></div>
     <div class="camp-grid"><div class="camp-list">
       ${campaigns.map((x) => `<button data-slug="${x.slug}" aria-pressed="${x.slug === editing}"><span class="cn">${esc(x.name)}</span><span class="chip ${x.active ? "good" : ""}">${x.active ? "Active" : "Paused"}</span></button>`).join("")}
@@ -966,7 +1089,7 @@ async function renderServer(out) {
 async function renderSweep(out) {
   const w = await api("/api/sweep"), last = w.last || {};
   const busy = w.worker && w.worker !== "idle";
-  out.html = `<div class="page-head"><div><h1>Streamers</h1><p>While Studio is open it checks these streamers every ${w.every_hours} h for streams that ended, has the director watch them, and clips the best moments.</p></div>
+  out.html = `<div class="page-head"><div><h1>Streamers</h1><p>While Loose Cut is open it checks these streamers every ${w.every_hours} h for streams that ended, has the director watch them, and clips the best moments.</p></div>
     <div class="head-actions"><button id="sweepnow" class="primary" ${busy ? "disabled" : ""}>${icon("refresh", "sm")}Check finished streams now</button></div></div>
     ${busy ? `<div class="pipeline" style="margin-bottom:16px"><span class="dot busy"></span><div class="t">${esc(w.worker)}</div></div>` : ""}
     ${last.at ? `<div class="note" style="margin-bottom:16px">Last check ${ago(last.at)}: ${last.vods} new stream${last.vods === 1 ? "" : "s"}, ${last.new_clips} clip${last.new_clips === 1 ? "" : "s"} added.${(last.errors || []).length ? `<div style="color:var(--bad);margin-top:6px">${last.errors.map(esc).join("<br>")}</div>` : ""}</div>` : ""}
@@ -992,7 +1115,7 @@ async function renderPrefs(out) {
     <div class="savebar"><button type="button" class="ghost" id="signout2" style="margin-right:auto">${icon("out", "sm")}Sign out here</button><button class="primary" type="submit">${a.password_set ? "Change password" : "Set password"}</button></div>
   </form>
   <form id="sform" class="card form-card">
-    ${sec("Finding moments", "", `<label class="f">How should Studio find moments?
+    ${sec("Finding moments", "", `<label class="f">How should Loose Cut find moments?
       <select name="find_mode" id="find-mode">
         <option value="vods" ${s.find_mode === "vods" ? "selected" : ""}>From finished streams (free, no 24/7 PC needed)</option>
         <option value="local" ${s.find_mode === "local" ? "selected" : ""}>Live, on this PC (PC must stay on while they stream)</option>
@@ -1042,6 +1165,13 @@ document.addEventListener("click", async (e) => {
     if (selecting) { sel.has(id) ? sel.delete(id) : sel.add(id); tileEl.classList.toggle("sel", sel.has(id)); return updateSelbar(); }
     return openInspector(page, id);
   }
+  const fdl = t.closest("[data-fdl]");
+  if (fdl) {                                                         // download a whole folder
+    const g = view(page).group, name = fdl.dataset.fdl;
+    return exportZip((cache[page + "_shown"] || []).filter((c) => groupOf(c, g) === name).map((c) => c.id));
+  }
+  const fol = t.closest(".folder");
+  if (fol) { location.hash = `#${page}/${encodeURIComponent(fol.dataset.folder)}`; return; }
   if (!b) return;
   if (b.id === "morebtn") { const m = $("#more"); m.hidden = !m.hidden; b.setAttribute("aria-expanded", String(!m.hidden)); return; }
   if (b.dataset.gate === "retry") return boot();
@@ -1055,19 +1185,27 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.open) {                                           // overview: open a recent clip where it lives
     const kind = { review: "review", approved: "ready", posted: "posted" }[b.dataset.status];
     if (!kind) return (location.hash = "#queue");
-    if (page !== kind) {
+    if (page !== kind || folder) {
       history.pushState(null, "", "#" + kind);         // no hashchange event: render once, then open
       await render();
     }
     return openInspector(kind, +b.dataset.open);
   }
-  if (b.dataset.sort) { filter.sort = b.dataset.sort; return render(); }
+  if (b.dataset.group) {
+    const v = view(page); v.group = b.dataset.group; saveView(page);
+    if (folder) { location.hash = "#" + page; return; }          // folders change meaning: back to the top
+    return render();
+  }
+  if (b.id === "f-clear" || b.id === "f-clear2") { Object.assign(view(page), { q: "", minq: "", len: "", when: "", vc: false }); saveView(page); return render(); }
   if (b.id === "selmode") { selecting = !selecting; sel.clear(); return render(); }
   if (b.dataset.selclose !== undefined) { selecting = false; sel.clear(); return render(); }
   if (b.dataset.selall !== undefined) { const list = cache[page] || []; if (sel.size === list.length) sel.clear(); else list.forEach((c) => sel.add(c.id));
     $$(".tile").forEach((el) => el.classList.toggle("sel", sel.has(+el.dataset.id))); return updateSelbar(); }
   if (b.dataset.bulk) return bulk(b.dataset.bulk, [...sel]);
-  if (b.id === "dlall") return exportZip((cache[page] || []).map((c) => c.id));
+  if (b.id === "dlall") {                                          // everything shown here: the folder, or all folders
+    const foldersView = view(page).group !== "none" && !folder;
+    return exportZip(((foldersView ? cache[page + "_shown"] : cache[page]) || []).map((c) => c.id));
+  }
   if (b.dataset.tact) {
     const id = +b.closest(".tile").dataset.id, c = (cache[page] || []).find((x) => x.id === id);
     if (b.dataset.tact === "copy") return copy(captionText(c));
@@ -1103,7 +1241,7 @@ document.addEventListener("submit", async (e) => {
       const a = d.addr.trim().replace(/\/+$/, "");
       if (!/^https:\/\//.test(a) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(a)) { msg.textContent = "Use the https:// address (it ends in .ts.net)."; return; }
       BASE = a; ls.set("studio_api", a);
-      try { await fetch(BASE + "/api/ping"); } catch { msg.textContent = "Can't reach that address. Is the PC on and Studio running?"; return; }
+      try { await fetch(BASE + "/api/ping"); } catch { msg.textContent = "Can't reach that address. Is the PC on and Loose Cut running?"; return; }
     }
     try { const t = await api("/api/login", { method: "POST", body: { password: d.pw } }); TOKEN = t.token; ls.set("studio_token", TOKEN); }
     catch (err) { if (!(err instanceof Gate)) msg.textContent = err.message; return; }
@@ -1126,11 +1264,13 @@ document.addEventListener("submit", async (e) => {
   if (f.id === "ingest") { e.preventDefault();
     const fd = new FormData(f); if (!fd.get("whole")) fd.set("whole", "false");
     const r = await act(() => api("/api/ingest", { method: "POST", body: fd }));
-    if (r) { toast(r.queued === "clip" ? "Added: editing it now" : "Added: Studio is finding the best moments"); render(); } }
+    if (r) { toast(r.queued === "clip" ? "Added: editing it now" : "Added: Loose Cut is finding the best moments"); render(); } }
 });
 document.addEventListener("change", async (e) => {
   const inp = e.target;
-  if (inp.id === "f-camp") { filter.campaign = inp.value; return render(); }
+  const fmap = { "f-sort": "sort", "f-minq": "minq", "f-len": "len", "f-when": "when" };
+  if (fmap[inp.id]) { view(page)[fmap[inp.id]] = inp.value; saveView(page); return render(); }
+  if (inp.id === "f-vc") { view(page).vc = inp.checked; saveView(page); return render(); }
   if (inp.id === "dir-mode") { $("#ai-fields").hidden = inp.value !== "ai"; $("#claude-model").hidden = inp.value !== "ai"; $("#gemini-fields").hidden = inp.value !== "gemini"; }
   if (inp.id === "find-mode") { $("#vods-fields").hidden = inp.value !== "vods"; $("#lw-fields").hidden = inp.value !== "local"; $("#remote-fields").hidden = inp.value !== "server"; }
   if (["lw-n", "lw-q"].includes(inp.id)) dataEstimate();
@@ -1139,7 +1279,15 @@ document.addEventListener("change", async (e) => {
     await act(() => api(`/api/campaigns/${editing}/asset`, { method: "POST", body: fd }), "Uploaded"); render();
   }
 });
+let searchTimer = null;
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "f-q") return;
+  const val = e.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { view(page).q = val; cache.searchFocus = true; render().then(() => (cache.searchFocus = false)); }, 220);
+});
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.classList?.contains("folder")) return e.target.click();
   const typing = e.target.closest?.("input, textarea, select");
   if (e.key === "Escape") { if (!$("#modal").hidden) { $("#modal").hidden = true; return; } if (ins) return closeInspector(); if (selecting) { selecting = false; sel.clear(); return render(); } }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;

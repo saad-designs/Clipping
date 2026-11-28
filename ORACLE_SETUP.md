@@ -113,7 +113,7 @@ Studio is where clips get edited and where you approve them. It runs on your PC 
 2. **Install:** open the `windows` folder and double-click **`setup.bat`**.
    - "Windows protected your PC" → **More info** → **Run anyway**.
    - If it says Python was just installed, close the window and double-click `setup.bat` again.
-3. **Start:** double-click **`Start Studio.bat`**. Your browser opens **Clipping Studio** (http://localhost:8790). Keep the black window open while you work.
+3. **Start:** double-click **`Start Studio.bat`**. Your browser opens **Loose Cut** (http://localhost:8790). Keep the black window open while you work.
 4. **Settings** (left menu):
    - **Server address:** `http://100.101.102.103:8787` (your server's Tailscale address) and the **token**.
    - **Director:** leave it on **Free (built-in)**. It costs nothing. When the clips start earning, you can switch to **Claude (paid)** here with an Anthropic API key: Haiku 5.5 is about 0.2 US cents per clip, Opus 5.5 (best) about 3–6 cents.

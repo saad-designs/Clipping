@@ -93,7 +93,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         if local_on() and campaign_payload(store.campaigns()) != before:
             local.restart()
 
-    app = FastAPI(title="Clipping Studio", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Loose Cut", docs_url=None, redoc_url=None, lifespan=lifespan)
     auth = Auth(store)
     app.state.store, app.state.worker, app.state.auth = store, worker, auth
 
@@ -614,7 +614,7 @@ def main(root: str = "studio_data", port: int = 8790, open_browser: bool = True)
     # this PC's browser signs in through a one-time link (the token sits after '#', so it never
     # reaches a server log); everyone else needs the dashboard password
     link = f"{url}/#login={app.state.auth.new_token('this PC')}"
-    print(f"\n  Clipping Studio is running: {url}\n  Keep this window open. Close it to stop.\n"
+    print(f"\n  Loose Cut is running: {url}\n  Keep this window open. Close it to stop.\n"
           f"  Signed-in link for this PC's browser:\n  {link}\n")
     if not app.state.auth.password_set():
         print("  To use the dashboard from your phone or the web, set a password in Settings.\n")

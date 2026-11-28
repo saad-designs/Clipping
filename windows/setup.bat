@@ -1,9 +1,9 @@
 @echo off
-REM One-time setup for the Clipping Studio on Windows. Double-click this file.
+REM One-time setup for Loose Cut on Windows. Double-click this file.
 setlocal
 cd /d "%~dp0.."
 echo.
-echo === Clipping Studio setup ===
+echo === Loose Cut setup ===
 echo This installs Python and ffmpeg (if missing), then Clipping's Python packages.
 echo.
 
@@ -49,7 +49,7 @@ if errorlevel 1 (
 echo.
 echo ==========================================================
 echo  Setup finished.
-echo  Double-click "Start Clipping.bat". Your browser opens the dashboard.
+echo  Double-click "Start Loose Cut.bat". Your browser opens the dashboard.
 echo  In the dashboard:
 echo    1. Campaigns: add your campaign, paste the brief, add streamers
 echo    2. Streamers: press "Check finished streams now"

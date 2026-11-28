@@ -121,7 +121,7 @@ windows/
                     runs install_packages.py (no pip self-upgrade, no Git needed)
   install_packages.py  one package at a time, --retries 10 --timeout 90, 3 attempts each,
                     offers the mirror pypi.tuna.tsinghua.edu.cn if PyPI keeps failing
-  Start Clipping.bat   python -m studio app
+  Start Loose Cut.bat  python -m studio app
   Check setup.bat      python -m studio check
 deploy/             oracle-setup.sh, clipping-watcher.service (for the later server)
 tests/              pytest: scorer, recorder, api, studio, director, studio_app, local_mode, sweep
@@ -157,7 +157,7 @@ Studio data lives in `studio_data/` (SQLite `studio.db`, campaigns, clips). Fini
 ---
 
 ## 6. Dashboard (http://localhost:8790)
-Start it with `python -m studio app` or `windows\Start Clipping.bat`. Pages:
+Start it with `python -m studio app` or `windows\Start Loose Cut.bat`. Pages:
 - **Review:** watch each clip; **A** approves, **R** rejects. Edit the hook or caption, or type notes and press **Re-edit**.
 - **Ready to upload:** **Copy caption**, then **Mark posted**.
 - **Queue:** clips being processed. **Add a video** clips any VOD or URL by hand.
