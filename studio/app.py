@@ -33,6 +33,12 @@ WEB = Path(__file__).parent / "web" / "index.html"
 
 class ReEdit(BaseModel):
     notes: str
+    tags: list[str] = []
+
+
+class Feedback(BaseModel):
+    tags: list[str] = []
+    reason: str = ""
 
 
 class Login(BaseModel):
@@ -46,6 +52,8 @@ class Ids(BaseModel):
 class Bulk(BaseModel):
     ids: list[int]
     action: str
+    tags: list[str] = []
+    reason: str = ""
 
 
 class NewPassword(BaseModel):
@@ -154,6 +162,18 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         if body.sign_out_others:
             auth.revoke_all()
             return {"ok": True, "token": auth.new_token("login")}     # keep this browser signed in
+        return {"ok": True}
+
+    @app.get("/api/campaigns/{slug}/feedback")
+    def campaign_feedback(slug: str):
+        c = store.campaign(slug)
+        if not c:
+            raise HTTPException(404, "no such campaign")
+        return store.feedback(c["name"], 60)
+
+    @app.delete("/api/feedback/{fid}")
+    def forget_feedback(fid: int):
+        store.delete_feedback(fid)
         return {"ok": True}
 
     @app.get("/api/frame-url")
@@ -368,6 +388,8 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
                         raise ValueError("not in review")
                     worker.approve(cid)
                 elif body.action == "reject":
+                    if body.tags or body.reason.strip():
+                        store.add_feedback(c, "reject", body.tags, body.reason)
                     store.update_clip(cid, status="rejected")
                 elif body.action == "restore":
                     has = c.get("out_path") and Path(c["out_path"]).exists()
@@ -489,8 +511,10 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         return worker.approve(cid)
 
     @app.post("/api/clips/{cid}/reject")
-    def reject(cid: int):
-        get_clip(cid)
+    def reject(cid: int, body: Feedback | None = None):
+        c = get_clip(cid)
+        if body and (body.tags or body.reason.strip()):     # why: the scout and director learn from it
+            store.add_feedback(c, "reject", body.tags, body.reason)
         store.update_clip(cid, status="rejected")
         return store.clip(cid)
 
@@ -503,7 +527,9 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
 
     @app.post("/api/clips/{cid}/reedit")
     def reedit(cid: int, body: ReEdit):
-        get_clip(cid)
+        c = get_clip(cid)
+        if body.notes.strip() or body.tags:
+            store.add_feedback(c, "reedit", body.tags, body.notes)
         store.update_clip(cid, status="queued", notes=body.notes.strip(), lock_plan=0)
         worker.wake()
         return store.clip(cid)

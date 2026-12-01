@@ -125,10 +125,12 @@ def hints(a: float, b: float, chat: list, viewer_clips: list, heatmap: list | No
     return "\n".join(lines) or "No chat replay for this part."
 
 
-def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str) -> dict:
+def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str, lessons: str = "") -> dict:
     prompt = (f"CAMPAIGN: {campaign.get('name')}\nBRIEF:\n{campaign.get('brief', '')}\n\n"
               f"STREAMER: {streamer} (pronoun: {campaign.get('pronoun') or 'they'})\n\n"
               f"HINTS (chat and viewer clips are weak signals for small streams; trust what you see and hear):\n{hint}")
+    if lessons:
+        prompt += "\n\nMOMENTS THE USER TURNED DOWN BEFORE (don't pick moments like these):\n" + lessons
     decision, model = gd.ask(key, video, prompt, schema=SCAN_SCHEMA, system=SCAN_SYSTEM)
     decision["_model"] = model
     return decision
@@ -142,6 +144,8 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
     cache_file = cache_dir / f"{v['id']}.json"
     cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
     url = None
+    from studio import learn
+    taught = learn.lessons(store, campaign.get("name", ""), area="moment") if campaign.get("name") else ""
     youtube = "youtube.com" in v.get("url", "")
     low = cache_dir / f"{v['id']}.low.mp4"
     pieces = chunks(ranges)
@@ -160,7 +164,7 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
                     raw = Path(tmp) / "piece.mp4"
                     real_a = hls_section(url, a, b, raw)
                     video = tiny(raw)
-            res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips, v.get("heatmap")))
+            res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips, v.get("heatmap")), taught)
             cache[k] = {"offset": real_a, "summary": res.get("summary", ""), "moments": res.get("moments") or [],
                         "model": res.get("_model"), "at": time.time()}
             cache_file.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")

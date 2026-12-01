@@ -59,6 +59,16 @@ CREATE INDEX IF NOT EXISTS idx_clips_status ON clips(status, updated);
 CREATE TABLE IF NOT EXISTS seen_vods (key TEXT PRIMARY KEY, at REAL NOT NULL);       -- streams already clipped
 CREATE TABLE IF NOT EXISTS sweeps (channel TEXT PRIMARY KEY, at REAL NOT NULL);      -- last check per streamer
 CREATE UNIQUE INDEX IF NOT EXISTS idx_clips_moment ON clips(moment_id, campaign) WHERE moment_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS feedback (                  -- what the user said about clips: the scout and director learn from it
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign TEXT NOT NULL,
+    clip_id INTEGER,
+    kind TEXT NOT NULL,                       -- reject | reedit
+    tags TEXT NOT NULL DEFAULT '[]',          -- quick reasons, e.g. ["boring", "facecam"]
+    reason TEXT NOT NULL DEFAULT '',          -- the user's own words
+    clip TEXT NOT NULL DEFAULT '{}',          -- what the clip was: hook, what happened, layout, quality
+    created REAL NOT NULL
+);
 """
 
 
@@ -238,6 +248,29 @@ class Store:
         with self.lock:
             rows = self.db.execute("SELECT status, COUNT(*) n FROM clips GROUP BY status").fetchall()
         return {s: 0 for s in CLIP_STATUSES} | {r["status"]: r["n"] for r in rows}
+
+    # ---- feedback (learning from the user) --------------------------------------
+    def add_feedback(self, clip: dict, kind: str, tags: list[str], reason: str) -> int:
+        p, m = clip.get("plan") or {}, clip.get("meta") or {}
+        snap = {"hook": (p.get("hook") or {}).get("text"), "layout": p.get("layout"), "quality": p.get("quality"),
+                "what": (p.get("watched") or {}).get("summary") or (m.get("scout") or {}).get("what"),
+                "length": round(sum(b - a for a, b in p["segments"]), 1) if p.get("segments") else None,
+                "channel": clip.get("channel")}
+        with self.lock:
+            cur = self.db.execute("INSERT INTO feedback (campaign, clip_id, kind, tags, reason, clip, created) VALUES (?,?,?,?,?,?,?)",
+                                  (clip["campaign"], clip["id"], kind, json.dumps(tags), reason.strip(), json.dumps(snap, ensure_ascii=False), time.time()))
+            self.db.commit()
+            return cur.lastrowid
+
+    def feedback(self, campaign: str, limit: int = 40) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM feedback WHERE campaign=? ORDER BY created DESC LIMIT ?", (campaign, limit)).fetchall()
+        return [{**dict(r), "tags": json.loads(r["tags"]), "clip": json.loads(r["clip"])} for r in rows]
+
+    def delete_feedback(self, fid: int) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM feedback WHERE id=?", (fid,))
+            self.db.commit()
 
     def reset_stuck(self) -> None:
         """Clips left 'editing' by a crash go back to the queue on start."""

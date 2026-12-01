@@ -50,7 +50,7 @@ class ScanVodTests(unittest.TestCase):
             v = {"id": "9", "url": "u", "duration": 1500.0}
             calls = []
 
-            def fake_piece(key, video, camp, streamer, hint):
+            def fake_piece(key, video, camp, streamer, hint, lessons=""):
                 calls.append(1)
                 return {"summary": "s", "moments": [{"start": "00:10", "peak": "00:20", "end": "00:30", "what": "w", "why": "y", "score": 8},
                                                     {"start": 19.12, "peak": 19.4, "end": 19.5, "what": "minutes as decimals", "why": "", "score": 9}],

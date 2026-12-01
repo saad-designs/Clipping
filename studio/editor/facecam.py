@@ -106,6 +106,31 @@ def _cluster(per_frame: list[list[tuple]], tol: float = 0.06) -> tuple[list[tupl
     return best, len(best)
 
 
+def _groups(per_frame: list[list[tuple]], tol: float = 0.06) -> list[list[tuple]]:
+    """Every group of detections in a steady spot, most frames first."""
+    groups: list[list[tuple]] = []
+    for boxes in per_frame:
+        for (x, y, w, h) in boxes:
+            cx, cy = (x + w / 2) / SAMPLE_W, (y + h / 2) / SAMPLE_H
+            for g in groups:
+                if abs(cx - g[0][4]) < tol and abs(cy - g[0][5]) < tol:
+                    g.append((x, y, w, h, cx, cy))
+                    break
+            else:
+                groups.append([(x, y, w, h, cx, cy)])
+    return sorted(groups, key=len, reverse=True)
+
+
+def _share(per_frame, g, tol: float = 0.06) -> float:
+    # count frames, not boxes: frontal + profile can both fire on the same face in one frame
+    hits = sum(1 for boxes in per_frame if any(
+        abs((x + w / 2) / SAMPLE_W - g[0][4]) < tol and abs((y + h / 2) / SAMPLE_H - g[0][5]) < tol for (x, y, w, h) in boxes))
+    return hits / max(1, len(per_frame))
+
+
+MIN_GUESS_W = 0.13   # a guessed (no border found) webcam narrower than this is too small to trust
+
+
 def expand_to_cam(face: tuple[float, float, float, float]) -> list[float]:
     """Face box (pixels in the 960x540 sample) -> likely webcam overlay rectangle (fractions).
 
@@ -229,29 +254,36 @@ def detect(path, frames: list[np.ndarray] | None = None) -> FacecamResult:
         per_frame = _detect(frames)
     except Exception as e:   # e.g. an OpenCV build without the face detector files
         return FacecamResult("none", frames=len(frames), notes=[f"face detection unavailable: {e}"])
-    group, _ = _cluster(per_frame)
-    # count frames, not boxes: frontal + profile can both fire on the same face in one frame
-    hits = sum(1 for boxes in per_frame if any(
-        abs((x + w / 2) / SAMPLE_W - group[0][4]) < 0.06 and abs((y + h / 2) / SAMPLE_H - group[0][5]) < 0.06
-        for (x, y, w, h) in boxes)) if group else 0
-    share = hits / len(frames)
-    if share < 0.4:
-        return FacecamResult("none", confidence=round(share, 2), frames=len(frames),
-                             notes=["no face in a steady position"])
-    fx = float(np.median([g[0] for g in group])); fy = float(np.median([g[1] for g in group]))
-    fw = float(np.median([g[2] for g in group])); fh = float(np.median([g[3] for g in group]))
+    # Game characters and HUD bits can look like faces too, so don't just trust the most frequent
+    # "face": try every steady one and keep the one with a real webcam border around it.
+    candidates = [(g, _share(per_frame, g)) for g in _groups(per_frame)[:6]]
+    candidates = [(g, s) for g, s in candidates if s >= 0.3]
+    if not candidates or candidates[0][1] < 0.4 and all(s < 0.4 for _, s in candidates):
+        best = max((s for _, s in candidates), default=0.0)
+        return FacecamResult("none", confidence=round(best, 2), frames=len(frames), notes=["no face in a steady position"])
+
+    def median_box(g):
+        return tuple(float(np.median([b[i] for b in g])) for i in range(4))
+
+    first_box, first_share = median_box(candidates[0][0]), candidates[0][1]
+    fx, fy, fw, fh = first_box
     face = [round(fx / SAMPLE_W, 4), round(fy / SAMPLE_H, 4), round(fw / SAMPLE_W, 4), round(fh / SAMPLE_H, 4)]
-    cx = (fx + fw / 2) / SAMPLE_W
-    if fw / SAMPLE_W > 0.16 and 0.25 < cx < 0.75:
-        return FacecamResult("center_face", face=face, confidence=round(share, 2), frames=len(frames))
-    overlay = None
-    try:
-        overlay = find_overlay(frames, (fx, fy, fw, fh))
-    except Exception as e:   # never let the refinement break detection
-        overlay = None
-        note = f"overlay search failed: {e}"
-    else:
-        note = "overlay border found" if overlay else "overlay border not found: estimated from the face"
-    return FacecamResult("webcam", cam=overlay or expand_to_cam((fx, fy, fw, fh)), face=face,
-                         confidence=round(share, 2), frames=len(frames), notes=[note],
-                         overlay=bool(overlay))
+    if first_share >= 0.4 and fw / SAMPLE_W > 0.16 and 0.25 < (fx + fw / 2) / SAMPLE_W < 0.75:
+        return FacecamResult("center_face", face=face, confidence=round(first_share, 2), frames=len(frames))
+    for g, s in candidates:
+        box = median_box(g)
+        try:
+            overlay = find_overlay(frames, box)
+        except Exception:      # never let the refinement break detection
+            overlay = None
+        if overlay:
+            bx, by, bw, bh = box
+            return FacecamResult("webcam", cam=overlay, face=[round(bx / SAMPLE_W, 4), round(by / SAMPLE_H, 4), round(bw / SAMPLE_W, 4), round(bh / SAMPLE_H, 4)],
+                                 confidence=round(s, 2), frames=len(frames), notes=["overlay border found"], overlay=True)
+    guess = expand_to_cam(first_box)
+    if first_share < 0.4 or guess[2] < MIN_GUESS_W:
+        # a tiny guessed box blown up to half the screen is blurry game footage, not a facecam
+        return FacecamResult("none", face=face, confidence=round(first_share, 2), frames=len(frames),
+                             notes=["no webcam border found and the face guess is too small to trust"])
+    return FacecamResult("webcam", cam=guess, face=face, confidence=round(first_share, 2), frames=len(frames),
+                         notes=["overlay border not found: estimated from the face"], overlay=False)

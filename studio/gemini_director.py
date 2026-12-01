@@ -281,6 +281,8 @@ def build_prompt(ctx: dict) -> str:
         parts.append(f"RE-EDIT. The user reviewed your last edit and asks: {ctx['notes']!r}\n"
                      f"Your last edit: hook {((prev.get('hook') or {}).get('text'))!r}, keep {prev.get('segments') or prev.get('keep')}, "
                      f"zooms {prev.get('zooms')}. Change what they ask; keep what they didn't mention.")
+    if ctx.get("lessons"):
+        parts.append("LESSONS FROM THE USER'S REVIEWS (follow these)\n" + ctx["lessons"])
     return "\n\n".join(parts)
 
 

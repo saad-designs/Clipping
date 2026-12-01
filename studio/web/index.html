@@ -270,6 +270,11 @@ a.stat:hover { border-color: var(--line-2); background: var(--raised); }
 .fact .v { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .suggest { display: flex; flex-wrap: wrap; gap: 6px; }
 .suggest button { min-height: 28px; padding: 5px 10px; font-size: 12px; font-weight: 500; border-radius: 999px; }
+.rdialog { max-width: 620px !important; }
+.rchip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+.lesson { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--line); font-size: 13px; }
+.lesson .grow { flex: 1; min-width: 0; }
+.lesson .why { color: var(--fg-2); }
 .timeline { display: flex; flex-direction: column; gap: 0; border-left: 2px solid var(--line); margin-left: 6px; }
 .timeline div { position: relative; padding: 0 0 10px 16px; font-size: 13px; color: var(--fg-2); }
 .timeline div::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line-2); }
@@ -806,10 +811,53 @@ function updateSelbar() {
     ${acts}<button class="sm" data-bulk="download" ${n ? "" : "disabled"}>${icon("download", "sm")}Download</button>
     <button class="ghost icon sm" data-selclose aria-label="Stop selecting">${icon("x", "sm")}</button>`;
 }
-async function bulk(action, ids, undoable = true) {
+/* reject dialog: why (quick reasons + own words), or send it back for a re-edit instead.
+   Resolves {tags, reason} to reject, {reedit, notes, tags} to re-edit, or null if cancelled. */
+const REASONS = {
+  moment: [["boring", "Boring / nothing happens"], ["context", "Needs context to get it"], ["not_funny", "Not funny"],
+           ["off_brief", "Breaks the campaign rules"], ["duplicate", "Same moment as another clip"]],
+  edit: [["facecam", "Facecam wrong"], ["hook", "Bad hook"], ["captions", "Captions wrong"], ["too_long", "Too long / slow start"],
+         ["too_short", "Cuts off too early"], ["audio", "Audio problem"], ["zooms", "Zooms / cuts feel random"]],
+};
+const REASON_LABEL = Object.fromEntries([...REASONS.moment, ...REASONS.edit]);
+function askReject(n, canReedit) {
+  return new Promise((resolve) => {
+    const m = $("#modal"); m.hidden = false;
+    const chips = (list) => list.map(([k, l]) => `<button type="button" class="rchip" data-r="${k}" aria-pressed="false">${l}</button>`).join("");
+    m.innerHTML = `<div class="card rdialog" role="dialog" aria-modal="true" aria-labelledby="rtitle">
+      <div class="card-head" style="margin:0"><h2 id="rtitle">${n > 1 ? `Why reject these ${n} clips?` : "Why reject it?"}</h2><button class="ghost icon" data-rx="cancel" aria-label="Cancel">${icon("x")}</button></div>
+      <p style="margin:0;color:var(--muted)">Loose Cut learns from this: the scout stops picking moments like it, and the director stops making the same editing mistakes.</p>
+      <h3>The moment</h3><div class="suggest">${chips(REASONS.moment)}</div>
+      <h3>The edit</h3><div class="suggest">${chips(REASONS.edit)}</div>
+      <label class="f">In your own words <span class="hint">Optional. e.g. “the joke lands at 0:20, the first 15 seconds are dead”</span><textarea id="rtext" rows="3"></textarea></label>
+      <div class="head-actions" style="justify-content:flex-end">
+        <button type="button" class="ghost" data-rx="plain">Reject without a reason</button>
+        ${canReedit ? `<button type="button" data-rx="reedit">${icon("refresh", "sm")}Re-edit with these notes</button>` : ""}
+        <button type="button" class="bad" data-rx="reject">${icon("x", "sm")}Reject</button></div>
+      <p class="rhint" style="margin:0;font-size:12.5px;color:var(--muted)">${canReedit ? "If the moment is good but the edit isn't, re-edit is usually better than rejecting." : ""}</p></div>`;
+    const picked = () => $$(".rchip[aria-pressed=true]", m).map((b) => b.dataset.r);
+    const done = (v) => { m.hidden = true; m.onclick = null; resolve(v); };
+    m.onclick = (e) => {
+      const chip = e.target.closest(".rchip");
+      if (chip) { chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true")); return; }
+      const b = e.target.closest("[data-rx]"); if (!b) { if (e.target === m) done(null); return; }
+      const tags = picked(), text = $("#rtext").value.trim();
+      if (b.dataset.rx === "cancel") return done(null);
+      if (b.dataset.rx === "plain") return done({ tags: [], reason: "" });
+      if (b.dataset.rx === "reedit") {
+        if (!tags.length && !text) { $(".rhint", m).textContent = "Pick what's wrong or write it, so the director knows what to change."; return; }
+        return done({ reedit: true, tags, notes: [...tags.map((t) => REASON_LABEL[t]), text].filter(Boolean).join(". ") });
+      }
+      done({ tags, reason: text });
+    };
+    setTimeout(() => $(".rchip", m)?.focus(), 30);
+  });
+}
+
+async function bulk(action, ids, undoable = true, extra = {}) {
   if (!ids.length) return;
   if (action === "download") return exportZip(ids);
-  const r = await act(() => api("/api/clips/bulk", { method: "POST", body: { ids, action } }));
+  const r = await act(() => api("/api/clips/bulk", { method: "POST", body: { ids, action, ...extra } }));
   if (!r) return;
   const verb = { approve: "approved", reject: "rejected", posted: "marked posted", unpost: "moved back to ready", restore: "restored" }[action];
   const undo = { reject: "restore", posted: "unpost", unpost: "posted" }[action];
@@ -933,7 +981,19 @@ async function inspectorAction(a) {
   if (a.startsWith("copy:")) { const p = a.slice(5); return copy(captionsOf(c)[p] ?? "", p === "all" ? "Caption copied" : `${PLAT[p][0]} caption copied`); }
   if (["approve", "reject", "posted", "unpost", "savelook", "reedit"].includes(a)) releaseVideo();
   if (a === "approve") { if (await act(() => api(`/api/clips/${id}/approve`, { method: "POST" }))) await advance("Approved: it's in Ready to upload"); else drawInspector(); return; }
-  if (a === "reject") { if (await act(() => api(`/api/clips/${id}/reject`, { method: "POST" }))) await advance("Rejected", "restore"); else drawInspector(); return; }
+  if (a === "reject") {
+    const r = await askReject(1, ins.kind === "review");
+    if (!r) return drawInspector();                                   // cancelled
+    if (r.reedit) {
+      if (await act(() => api(`/api/clips/${id}/reedit`, { method: "POST", body: { notes: r.notes, tags: r.tags } }))) await advance("Sent back to the director with your notes. It'll learn from them too.");
+      else drawInspector();
+      return;
+    }
+    if (await act(() => api(`/api/clips/${id}/reject`, { method: "POST", body: { tags: r.tags, reason: r.reason } })))
+      await advance(r.tags.length || r.reason ? "Rejected. Noted for next time." : "Rejected", "restore");
+    else drawInspector();
+    return;
+  }
   if (a === "posted") { if (await act(() => api(`/api/clips/${id}/posted`, { method: "POST" }))) await advance("Marked posted", "unpost"); else drawInspector(); return; }
   if (a === "unpost") { if (await act(() => api("/api/clips/bulk", { method: "POST", body: { ids: [id], action: "unpost" } }))) await advance("Moved back to Ready to upload"); return; }
   if (a === "savepost") {
@@ -995,12 +1055,23 @@ async function renderCampaigns(out) {
   if (!editing) editing = campaigns[0]?.slug || "new";
   const c = campaigns.find((x) => x.slug === editing) || null;
   const s = cache.state || {};
+  const fb = c ? await api(`/api/campaigns/${c.slug}/feedback`) : [];
+  const learned = c ? `<div class="card" style="margin-top:18px"><div class="card-head"><h2>What Loose Cut learned from your reviews</h2>
+      <span class="chip">${fb.length} note${fb.length === 1 ? "" : "s"}</span></div>
+      <p style="margin:0 0 12px;color:var(--muted)">Every reason you give when rejecting a clip, and every “ask for changes”, is read by the scout and the director before the next clip of this campaign. Remove anything that's wrong.</p>
+      ${fb.length ? `<div style="display:flex;flex-direction:column;gap:8px">${fb.map((f) => `<div class="lesson">
+        <span class="chip ${f.kind === "reject" ? "bad" : "info"}">${f.kind === "reject" ? "Rejected" : "Changes"}</span>
+        <div class="grow"><b>${esc(f.clip.hook || (f.clip.what || "").slice(0, 80) || "Clip #" + f.clip_id)}</b>
+          <div class="why">${[...f.tags.map((t) => esc(REASON_LABEL[t] || t)), f.reason ? `“${esc(f.reason)}”` : ""].filter(Boolean).join(" · ")}</div>
+          <div style="font-size:12px;color:var(--muted)">${ago(f.created)}</div></div>
+        <button class="ghost icon sm" data-forget="${f.id}" title="Forget this" aria-label="Forget this note">${icon("x", "sm")}</button></div>`).join("")}</div>`
+        : `<p style="margin:0;font-size:13px">Nothing yet. Reject a clip with a reason, or ask for changes, and it shows up here.</p>`}</div>` : "";
   out.html = `<div class="page-head"><div><h1>Campaigns</h1><p>One per Content Rewards campaign. The director follows the brief for every edit, and Loose Cut checks these streamers for finished streams.</p></div>
     <div class="head-actions">${s.find_mode && s.find_mode !== "vods" && campaigns.length ? `<button id="push">${icon("refresh", "sm")}Restart watcher</button>` : ""}</div></div>
     <div class="camp-grid"><div class="camp-list">
       ${campaigns.map((x) => `<button data-slug="${x.slug}" aria-pressed="${x.slug === editing}"><span class="cn">${esc(x.name)}</span><span class="chip ${x.active ? "good" : ""}">${x.active ? "Active" : "Paused"}</span></button>`).join("")}
       <button data-slug="new" class="newc ${editing === "new" ? "" : "ghost"}" aria-pressed="${editing === "new"}">${icon("plus", "sm")}New campaign</button>
-    </div>${campaignForm(editing === "new" ? null : c)}</div>`;
+    </div><div>${campaignForm(editing === "new" ? null : c)}${learned}</div></div>`;
 }
 function chanRow(ch = { platform: "twitch", login: "", facecam: "auto" }, i) {
   const fc = Array.isArray(ch.facecam) ? "custom" : ch.facecam || "auto";
@@ -1224,6 +1295,10 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.selclose !== undefined) { selecting = false; sel.clear(); return render(); }
   if (b.dataset.selall !== undefined) { const list = cache[page] || []; if (sel.size === list.length) sel.clear(); else list.forEach((c) => sel.add(c.id));
     $$(".tile").forEach((el) => el.classList.toggle("sel", sel.has(+el.dataset.id))); return updateSelbar(); }
+  if (b.dataset.bulk === "reject") {
+    const r = await askReject(sel.size, false);
+    return r ? bulk("reject", [...sel], true, { tags: r.tags, reason: r.reason }) : undefined;
+  }
   if (b.dataset.bulk) return bulk(b.dataset.bulk, [...sel]);
   if (b.id === "dlall") {                                          // everything shown here: the folder, or all folders
     const foldersView = view(page).group !== "none" && !folder;
@@ -1245,6 +1320,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.qact) { const id = +b.closest("tr").dataset.id; await act(() => api(`/api/clips/${id}/${b.dataset.qact}`, { method: "POST" }), b.dataset.qact === "retry" ? "Trying again" : "Restored"); refreshState().catch(() => {}); return render(); }
   if (b.id === "addtoggle") { const c = $("#addcard"); c.hidden = !c.hidden; if (!c.hidden) $("input[name=url]", c)?.focus(); return; }
   if (page === "campaigns") {
+    if (b.dataset.forget) { await act(() => api(`/api/feedback/${b.dataset.forget}`, { method: "DELETE" }), "Forgotten"); return render(); }
     if (b.dataset.slug) { editing = b.dataset.slug; return render(); }
     if (b.id === "addchan") { $("#chans").insertAdjacentHTML("beforeend", chanRow(undefined, $$(".chanrow").length)); return; }
     if (b.classList.contains("ch-del")) { b.closest(".chanrow").remove(); return; }
@@ -1312,7 +1388,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.classList?.contains("folder")) return e.target.click();
   const typing = e.target.closest?.("input, textarea, select");
-  if (e.key === "Escape") { if (!$("#modal").hidden) { $("#modal").hidden = true; return; } if (ins) return closeInspector(); if (selecting) { selecting = false; sel.clear(); return render(); } }
+  if (e.key === "Escape") { if (!$("#modal").hidden) { const x = $("#modal [data-rx=cancel]"); if (x) x.click(); else $("#modal").hidden = true; return; } if (ins) return closeInspector(); if (selecting) { selecting = false; sel.clear(); return render(); } }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (ins) {
     if (e.key === "j" || e.key === "ArrowRight") inspectorAction("next");

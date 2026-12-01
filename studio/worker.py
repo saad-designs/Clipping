@@ -265,6 +265,8 @@ class Worker:
                 ctx = director.build_context({**meta, "channel": clip["channel"]}, camp, word_objs, fc, duration,
                                              self.store.recent_styles(camp["name"]), clip["notes"], clip["plan"],
                                              meta.get("loudness"), meta.get("language"), self.store.recent_hooks(camp["name"]))
+                from studio import learn
+                ctx["lessons"] = learn.lessons(self.store, camp["name"])     # what the user disliked before
                 try:
                     plan = director.plan(ctx, src, s)
                 except gemini_director.DirectorWait as e:
