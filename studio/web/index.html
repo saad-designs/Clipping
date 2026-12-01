@@ -834,9 +834,13 @@ function openInspector(kind, id, tab) {
   $("#scrim").hidden = false; $("#inspector").hidden = false; document.body.style.overflow = "hidden";
   drawInspector();
 }
+function releaseVideo() {       // let go of the file before it's moved (Windows won't move an open file)
+  const v = $("#inspector video");
+  if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+}
 function closeInspector() {
   if (!ins) return;
-  $("#inspector").querySelector("video")?.pause();
+  releaseVideo();
   ins = null; $("#scrim").hidden = true; $("#inspector").hidden = true; document.body.style.overflow = "";
 }
 function drawInspector() {
@@ -927,9 +931,10 @@ async function inspectorAction(a) {
   if (a === "download") return download(c.video_url + "&dl=1");
   if (a === "show") return act(() => api(`/api/clips/${id}/show`, { method: "POST" }), "Opened the folder");
   if (a.startsWith("copy:")) { const p = a.slice(5); return copy(captionsOf(c)[p] ?? "", p === "all" ? "Caption copied" : `${PLAT[p][0]} caption copied`); }
-  if (a === "approve") { if (await act(() => api(`/api/clips/${id}/approve`, { method: "POST" }))) await advance("Approved: it's in Ready to upload"); return; }
-  if (a === "reject") { if (await act(() => api(`/api/clips/${id}/reject`, { method: "POST" }))) await advance("Rejected", "restore"); return; }
-  if (a === "posted") { if (await act(() => api(`/api/clips/${id}/posted`, { method: "POST" }))) await advance("Marked posted", "unpost"); return; }
+  if (["approve", "reject", "posted", "unpost", "savelook", "reedit"].includes(a)) releaseVideo();
+  if (a === "approve") { if (await act(() => api(`/api/clips/${id}/approve`, { method: "POST" }))) await advance("Approved: it's in Ready to upload"); else drawInspector(); return; }
+  if (a === "reject") { if (await act(() => api(`/api/clips/${id}/reject`, { method: "POST" }))) await advance("Rejected", "restore"); else drawInspector(); return; }
+  if (a === "posted") { if (await act(() => api(`/api/clips/${id}/posted`, { method: "POST" }))) await advance("Marked posted", "unpost"); else drawInspector(); return; }
   if (a === "unpost") { if (await act(() => api("/api/clips/bulk", { method: "POST", body: { ids: [id], action: "unpost" } }))) await advance("Moved back to Ready to upload"); return; }
   if (a === "savepost") {
     const body = { post_title: $("#e-title").value, post_caption: $("#e-cap").value, hashtags: $("#e-tags").value.split(/\s+/).filter(Boolean), rerender: false };

@@ -25,6 +25,32 @@ from watcher import audio
 from studio.sync import safe
 
 log = logging.getLogger("worker")
+_leftovers: list[Path] = []      # originals Windows wouldn't let go of; deleted on a later try
+
+
+def move_file(src: Path, dest: Path, tries: int = 10) -> None:
+    """Move a clip, even while a browser is still playing it. On Windows an open file can't be
+    moved (WinError 32), so wait a little and retry; if it's still held, copy it and delete the
+    original later. Approve / Mark posted never fails because a video was playing."""
+    src, dest = Path(src), Path(dest)
+    for _ in list(_leftovers):              # earlier leftovers: their players are long gone by now
+        try:
+            _leftovers[0].unlink(missing_ok=True)
+            _leftovers.pop(0)
+        except OSError:
+            break
+    for i in range(tries):
+        try:
+            shutil.move(str(src), dest)
+            return
+        except PermissionError:
+            if dest.exists() and src.exists():  # shutil copied it, then couldn't delete the original
+                _leftovers.append(src)
+                return
+            time.sleep(0.3 * (i + 1))
+    shutil.copy2(str(src), dest)
+    _leftovers.append(src)
+    log.info("%s is still open somewhere: copied it, the original goes later", src.name)
 
 
 def clip_stem(clip: dict) -> str:
@@ -289,7 +315,7 @@ class Worker:
         ready.mkdir(parents=True, exist_ok=True)
         src = Path(clip["out_path"])
         dest = ready / src.name
-        shutil.move(str(src), dest)
+        move_file(src, dest)
         from studio.postcopy import caption_file
         dest.with_suffix(".caption.txt").write_text(caption_file(clip["plan"], self.store.campaign(clip["campaign"])),
                                                     encoding="utf-8")
@@ -303,7 +329,7 @@ class Worker:
         posted.mkdir(parents=True, exist_ok=True)
         for f in (src, src.with_suffix(".caption.txt")):
             if f.exists():
-                shutil.move(str(f), posted / f.name)
+                move_file(f, posted / f.name)
         self.store.update_clip(cid, status="posted", out_path=str(posted / src.name))
         return self.store.clip(cid)
 
@@ -315,6 +341,6 @@ class Worker:
         ready.mkdir(parents=True, exist_ok=True)
         for f in (src, src.with_suffix(".caption.txt")):
             if f.exists():
-                shutil.move(str(f), ready / f.name)
+                move_file(f, ready / f.name)
         self.store.update_clip(cid, status="approved", out_path=str(ready / src.name))
         return self.store.clip(cid)
