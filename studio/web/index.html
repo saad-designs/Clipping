@@ -584,9 +584,23 @@ function route() {
   const [p, ...rest] = (location.hash || "#overview").slice(1).split("/");
   return { page: PAGES[p] ? p : "overview", folder: rest.length ? decodeURIComponent(rest.join("/")) : null };
 }
+/* Loose Cut was updated while this tab was open: reload to get the new dashboard (right away
+   if you're not in the middle of something, otherwise a banner asks) */
+function checkVersion(s) {
+  if (!SAME || !window.UI_VERSION || !s.ui_version || s.ui_version === window.UI_VERSION) return;
+  const busy = ins || !$("#modal").hidden || selecting || document.querySelector("input:focus, textarea:focus, select:focus");
+  if (!busy) return location.reload();
+  if (!$("#updbar")) {
+    const bar = document.createElement("div");
+    bar.id = "updbar"; bar.className = "toast"; bar.style.cssText = "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:90";
+    bar.innerHTML = `<span>Loose Cut was updated.</span><button type="button" onclick="location.reload()">Reload</button>`;
+    document.body.append(bar);
+  }
+}
 async function refreshState() {
   const s = await api("/api/state");
   cache.state = s;
+  checkVersion(s);
   const c = s.counts, inQueue = c.queued + c.editing + c.failed + s.jobs;
   const setN = (id, n, hot) => { const el = $(id); if (!el) return; el.textContent = n; el.classList.toggle("hot", !!hot && n > 0); };
   setN("#n-review", c.review, true); setN("#n-ready", c.approved); setN("#n-posted", c.posted); setN("#n-queue", inQueue);

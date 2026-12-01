@@ -126,6 +126,12 @@ class DashboardTests(unittest.TestCase):
         anon.post("/api/logout", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(anon.get("/api/clips", headers={"Authorization": f"Bearer {token}"}).status_code, 401)
 
+    def test_page_is_never_cached_and_carries_its_version(self):
+        r = self.client.get("/")
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        v = self.client.get("/api/state").json()["ui_version"]
+        self.assertIn(f"window.UI_VERSION = '{v}'", r.text)          # the tab compares this to /api/state
+
     def test_wrong_passwords_lock_the_login(self):
         anon = TestClient(self.client.app)
         self.client.post("/api/password", json={"password": "correct horse battery"})

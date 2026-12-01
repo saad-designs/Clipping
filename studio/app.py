@@ -128,9 +128,11 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
 
     @app.get("/", response_class=HTMLResponse)
     def index():
-        # served by Studio itself: the page talks to this same address
+        # served by Studio itself: the page talks to this same address. The page carries its own
+        # version; if /api/state later reports a newer one (Loose Cut was updated), it reloads itself.
         html = WEB.read_text(encoding="utf-8")
-        return HTMLResponse(html.replace("<head>", "<head><script>window.STUDIO_SAME_ORIGIN = true</script>", 1))
+        inject = f"<head><script>window.STUDIO_SAME_ORIGIN = true; window.UI_VERSION = '{ui_version()}'</script>"
+        return HTMLResponse(html.replace("<head>", inject, 1), headers={"Cache-Control": "no-store"})
 
     # ---- login ------------------------------------------------------------------
     @app.get("/api/ping")
@@ -183,7 +185,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     # ---- status / settings ------------------------------------------------------
     @app.get("/api/state")
     def state():
-        return {"counts": store.counts(), "worker": worker.status, "current": worker.current,
+        return {"counts": store.counts(), "worker": worker.status, "current": worker.current, "ui_version": ui_version(),
                 "last_sync": worker.last_sync, "last_sweep": worker.last_sweep, "jobs": len(worker.jobs),
                 "find_mode": store.settings().get("find_mode", "vods"),
                 "ai": bool(store.settings().get("anthropic_api_key")) and store.settings().get("director") == "ai",
@@ -618,6 +620,12 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         return {"queued": "job"}
 
     return app
+
+
+def ui_version() -> str:
+    """A fingerprint of the dashboard page: changes whenever the page is updated."""
+    import hashlib
+    return hashlib.sha1(WEB.read_bytes()).hexdigest()[:12]
 
 
 def worker_caption(store: Store, cid: int) -> None:
