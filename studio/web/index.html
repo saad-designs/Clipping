@@ -244,6 +244,10 @@ a.stat:hover { border-color: var(--line-2); background: var(--raised); }
 .phone video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
 .player .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .player .acts .wide { grid-column: span 2; }
+.copyrow3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pcap { border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); overflow: hidden; }
+.pcap-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); }
+.pcap pre { margin: 0; padding: 10px 12px; white-space: pre-wrap; font: 13px/1.5 var(--font-body); color: var(--fg-2); }
 .ins-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
@@ -474,7 +478,15 @@ const secs = (n) => { if (n == null) return ""; const s = Math.round(n); return 
 const qClass = (q) => q == null ? "" : q >= 7 ? "q-hi" : q >= 5 ? "q-mid" : "q-lo";
 const directorName = (src) => src?.startsWith("gemini") ? "Gemini" : src?.startsWith("ai") ? "Claude" : "Rules";
 const chan = (c) => (c.channel || c.source || "").replace(/^(twitch|kick|youtube):/, "");
-const captionText = (c) => { const post = c.plan?.post || {}; return [post.title, post.caption, (post.hashtags || []).join(" ")].filter(Boolean).join("\n\n"); };
+/* captions come from Loose Cut: one for everywhere, or one per platform (tag on the first line) */
+const PLAT = { instagram: ["Instagram", "IG"], youtube: ["YouTube Shorts", "YT"], tiktok: ["TikTok", "TT"] };
+const captionsOf = (c) => c.captions || { all: [c.plan?.post?.title, c.plan?.post?.caption, (c.plan?.post?.hashtags || []).join(" ")].filter(Boolean).join("\n\n") };
+const perPlatform = (c) => !("all" in captionsOf(c));
+function copyButtons(c, cls = "") {
+  const caps = captionsOf(c);
+  if (!perPlatform(c)) return `<button class="${cls || "primary"}" data-iact="copy:all">${icon("copy", "sm")}Copy caption</button>`;
+  return Object.keys(caps).map((p) => `<button class="${cls}" data-iact="copy:${p}" title="Copy the ${PLAT[p][0]} caption">${icon("copy", "sm")}${PLAT[p][1]}</button>`).join("");
+}
 
 /* ========================================================================== connection
    Served by Loose Cut on the PC (same address) or from anywhere (Vercel) talking to the PC.
@@ -520,8 +532,8 @@ function download(url) {      // a signed link: the browser saves it as a file
   const a = document.createElement("a"); a.href = media(url); a.download = ""; a.rel = "noopener";
   document.body.append(a); a.click(); a.remove();
 }
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Caption copied"); }
+async function copy(text, ok = "Caption copied") {
+  try { await navigator.clipboard.writeText(text); toast(ok); }
   catch { toast("Couldn't copy: select the text and copy it yourself", { error: true }); }
 }
 const empty = (ic, title, text, extra = "") => `<div class="empty"><div class="ic">${icon(ic)}</div><b>${title}</b><div>${text}</div>${extra}</div>`;
@@ -732,7 +744,7 @@ function folderCard(name, clips, kind) {
 function tile(c, kind, i) {
   const p = c.plan || {}, len = lengthOf(p), m = c.meta || {};
   const actions = kind === "ready" ? `<div class="tile-actions">
-      <button class="sm" data-tact="copy" title="Copy caption">${icon("copy", "sm")}Caption</button>
+      <button class="sm" data-tact="copy" title="${perPlatform(c) ? "Captions for each platform" : "Copy caption"}">${icon("copy", "sm")}${perPlatform(c) ? "Captions" : "Caption"}</button>
       <button class="sm icon" data-tact="download" title="Download" aria-label="Download">${icon("download", "sm")}</button>
       <button class="sm icon good" data-tact="posted" title="Mark posted" aria-label="Mark posted">${icon("check", "sm")}</button></div>` : "";
   return `<article class="tile ${sel.has(c.id) ? "sel" : ""}" data-id="${c.id}" data-i="${i}" tabindex="0" aria-label="${esc(p.hook?.text || "Clip " + c.id)}">
@@ -833,8 +845,8 @@ function drawInspector() {
   const len = lengthOf(p);
   const acts = {
     review: `<button class="good" data-iact="approve">${icon("check", "sm")}Approve</button><button class="bad" data-iact="reject">${icon("x", "sm")}Reject</button>`,
-    ready: `<button class="primary" data-iact="copy">${icon("copy", "sm")}Copy caption</button><button class="good" data-iact="posted">${icon("check", "sm")}Mark posted</button>`,
-    posted: `<button data-iact="copy">${icon("copy", "sm")}Copy caption</button><button data-iact="unpost">${icon("undo", "sm")}Back to ready</button>`,
+    ready: `${perPlatform(c) ? `<div class="wide copyrow3">${copyButtons(c, "primary")}</div>` : copyButtons(c)}<button class="good ${perPlatform(c) ? "wide" : ""}" data-iact="posted">${icon("check", "sm")}Mark posted</button>`,
+    posted: `${perPlatform(c) ? `<div class="wide copyrow3">${copyButtons(c)}</div>` : copyButtons(c, " ")}<button class="${perPlatform(c) ? "wide" : ""}" data-iact="unpost">${icon("undo", "sm")}Back to ready</button>`,
   }[kind];
   const tabs = [["director", "Director", "spark"], ["post", "Post text", "edit"], ["look", "Look", "wand"], ["reedit", "Ask for changes", "refresh"]];
   $("#inspector").innerHTML = `<div class="ins-head">
@@ -881,7 +893,10 @@ function tabPanel(c) {
       <label class="f">Title <input id="e-title" value="${esc(post.title || "")}"></label>
       <label class="f">Caption <textarea id="e-cap" rows="3">${esc(post.caption || "")}</textarea></label>
       <label class="f">Hashtags and tags <span class="hint">Required ones from the campaign are already in.</span><input id="e-tags" value="${esc((post.hashtags || []).join(" "))}"></label>
-      <div class="head-actions"><button class="primary" data-iact="savepost">${icon("check", "sm")}Save</button><button data-iact="copy">${icon("copy", "sm")}Copy all</button></div>`;
+      <div class="head-actions"><button class="primary" data-iact="savepost">${icon("check", "sm")}Save</button></div>
+      ${perPlatform(c) ? `<h3 style="margin-top:6px">What you paste on each platform</h3>
+        ${Object.entries(captionsOf(c)).map(([p, t]) => `<div class="pcap"><div class="pcap-h"><b>${PLAT[p][0]}</b><button class="sm" data-iact="copy:${p}">${icon("copy", "sm")}Copy</button></div><pre>${esc(t)}</pre></div>`).join("")}`
+        : `<div class="head-actions"><button data-iact="copy:all">${icon("copy", "sm")}Copy caption</button></div>`}`;
   }
   if (ins.tab === "look") {
     return `<p style="margin:0;color:var(--muted)">Change how it looks. Saving re-renders the clip with exactly these settings (about a minute), no director.</p>
@@ -911,7 +926,7 @@ async function inspectorAction(a) {
   if (a === "next" && ins.i < ins.list.length - 1) { ins.i++; return drawInspector(); }
   if (a === "download") return download(c.video_url + "&dl=1");
   if (a === "show") return act(() => api(`/api/clips/${id}/show`, { method: "POST" }), "Opened the folder");
-  if (a === "copy") return copy(captionText(c));
+  if (a.startsWith("copy:")) { const p = a.slice(5); return copy(captionsOf(c)[p] ?? "", p === "all" ? "Caption copied" : `${PLAT[p][0]} caption copied`); }
   if (a === "approve") { if (await act(() => api(`/api/clips/${id}/approve`, { method: "POST" }))) await advance("Approved: it's in Ready to upload"); return; }
   if (a === "reject") { if (await act(() => api(`/api/clips/${id}/reject`, { method: "POST" }))) await advance("Rejected", "restore"); return; }
   if (a === "posted") { if (await act(() => api(`/api/clips/${id}/posted`, { method: "POST" }))) await advance("Marked posted", "unpost"); return; }
@@ -1018,8 +1033,10 @@ function campaignForm(c) {
       <label class="f">Max length (s) <input type="number" name="max_seconds" value="${v("max_seconds", 60)}"></label>
       <label class="f">Target length (s) <input type="number" name="target_seconds" value="${v("target_seconds", 32)}"></label>
       <label class="f">Clips per stream <input type="number" name="clips_per_stream" min="1" max="15" value="${v("clips_per_stream", 5)}"></label></div>
-      <div class="grid-f"><label class="f span-2">Required hashtags / mentions <input name="required_text" value="${esc((c?.required_text || []).join(" "))}" placeholder="#ad @brand"></label>
-        <label class="f">Call to action <input name="cta" value="${v("cta")}" placeholder="Link in bio"></label></div>
+      <div class="grid-f"><label class="f span-2">Required hashtags / mentions <span class="hint">Added to every caption, on every platform.</span><input name="required_text" value="${esc((c?.required_text || []).join(" "))}" placeholder="#ad @brand"></label>
+        <label class="f">Call to action <span class="hint">&nbsp;</span><input name="cta" value="${v("cta")}" placeholder="Link in bio"></label></div>
+      <div class="f" style="gap:8px"><span style="font-size:12.5px;font-weight:600;color:var(--fg-2)">Tag on the first line, per platform <span class="hint" style="font-weight:400;color:var(--muted)">For campaigns that want a different @ on each app. Fill these in and every clip gets its own caption for each platform, with that tag as the first line.</span></span>
+        <div class="grid-f">${Object.entries(PLAT).map(([k, [l]]) => `<label class="f">${l} <input name="ptag_${k}" value="${esc(c?.platform_tags?.[k] || "")}" placeholder="@handle"></label>`).join("")}</div></div>
       <label class="f">Not allowed <input name="banned" value="${v("banned")}" placeholder="e.g. no swearing in captions, no competitor logos"></label>`)}
     ${sec("Style", "Leave on “director decides” for clips that don't all look the same.", `<div class="grid-f">
       <label class="f">Layout <select name="layout"><option value="">Director decides</option>${Object.entries(LAYOUTS).map(([k, l]) => `<option value="${k}" ${c?.layout === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -1047,7 +1064,8 @@ function readCampaign() {
     games: String(fd.get("games") || "").split(",").map((g) => g.trim()).filter(Boolean),
     required_text: String(fd.get("required_text") || "").split(/\s+/).filter(Boolean), cta: fd.get("cta"), banned: fd.get("banned"),
     layout: fd.get("layout") || null, caption_style: fd.get("caption_style") || null, hook: fd.get("hook") === "true", pronoun: fd.get("pronoun") || "they",
-    brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale") };
+    brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale"),
+    platform_tags: Object.fromEntries(Object.keys(PLAT).map((k) => [k, String(fd.get("ptag_" + k) || "").trim()]).filter(([, v]) => v)) };
 }
 function openPicker(row) {
   const c = campaigns.find((x) => x.slug === editing);
@@ -1208,7 +1226,7 @@ document.addEventListener("click", async (e) => {
   }
   if (b.dataset.tact) {
     const id = +b.closest(".tile").dataset.id, c = (cache[page] || []).find((x) => x.id === id);
-    if (b.dataset.tact === "copy") return copy(captionText(c));
+    if (b.dataset.tact === "copy") return perPlatform(c) ? openInspector(page, id, "post") : copy(captionsOf(c).all);
     if (b.dataset.tact === "download") return download(c.video_url + "&dl=1");
     if (b.dataset.tact === "posted") return bulk("posted", [id]);
   }

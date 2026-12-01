@@ -25,6 +25,7 @@ CAMPAIGN_DEFAULTS = {
     "min_seconds": 15, "max_seconds": 60, "target_seconds": 32, "required_text": [], "cta": "", "banned": "",
     "layout": None, "caption_style": None, "hook": True, "brand_color": "#E8202A",
     "clips_per_stream": 5,
+    "platform_tags": {},                 # {"instagram": "@x", "youtube": "@y", "tiktok": "@z"}: first line, per platform
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they
     "games": [],                         # only clip these games (Twitch category / stream title); [] = any
     "logo_path": None, "logo_corner": None, "logo_scale": 0.16, "logo_opacity": 0.92,

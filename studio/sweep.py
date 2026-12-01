@@ -162,19 +162,42 @@ def twitch_vods(login: str, since: float) -> tuple[list[dict], list[dict]]:
     return vods, clips
 
 
-def youtube_vods(handle: str, since: float) -> list[dict]:
+def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: str = "") -> list[dict]:
+    """Finished videos on a YouTube channel newer than `since`: uploads (/videos) AND past live
+    streams (/streams). Flat listings have no dates, so each new candidate is looked up once
+    for its real upload time and its "most replayed" heatmap (a viewer signal for the scout)."""
     import yt_dlp
-    base = f"https://www.youtube.com/channel/{handle}" if handle.startswith("UC") else f"https://www.youtube.com/@{handle}"
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True, "playlistend": 8}) as y:
-        info = y.extract_info(base + "/streams", download=False)
+    base = f"https://www.youtube.com/channel/{handle}" if handle.startswith("UC") else f"https://www.youtube.com/@{handle.lstrip('@')}"
+    entries, ids = [], set()
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True, "playlistend": 10}) as y:
+        for tab in ("/videos", "/streams"):
+            try:
+                info = y.extract_info(base + tab, download=False)
+            except Exception as e:          # a channel without a streams (or videos) tab
+                log.info("youtube %s%s: %s", handle, tab, str(e)[:120])
+                continue
+            for e in info.get("entries") or []:
+                if e.get("id") and e["id"] not in ids and e.get("live_status") not in ("is_live", "is_upcoming"):
+                    ids.add(e["id"])
+                    entries.append(e)
     out = []
-    for e in info.get("entries") or []:
-        if e.get("live_status") in ("is_live", "is_upcoming"):
-            continue
-        out.append({"id": e["id"], "title": e.get("title", ""), "duration": float(e.get("duration") or 0),
-                    "created": float(e.get("timestamp") or 0), "url": f"https://www.youtube.com/watch?v={e['id']}"})
-    # flat listings often lack dates: keep the newest few and let the "seen" list skip old ones
-    return [v for v in out if not v["created"] or v["created"] > since][:4]
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as y:
+        for e in entries:
+            if seen and f"youtube:{e['id']}:{campaign}" in seen:
+                continue
+            try:
+                full = y.extract_info(f"https://www.youtube.com/watch?v={e['id']}", download=False)
+            except Exception as err:
+                log.info("youtube %s: %s", e["id"], str(err)[:120])
+                continue
+            created = float(full.get("timestamp") or 0)
+            if created and created <= since:
+                continue
+            out.append({"id": e["id"], "title": full.get("title") or e.get("title", ""),
+                        "duration": float(full.get("duration") or e.get("duration") or 0), "created": created,
+                        "url": f"https://www.youtube.com/watch?v={e['id']}",
+                        "heatmap": [[float(h["start_time"]), float(h["end_time"]), float(h["value"])] for h in full.get("heatmap") or []]})
+    return out
 
 
 def kick_vods(slug: str, since: float) -> list[dict]:
@@ -269,12 +292,34 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
                          "end": float(c["videoOffsetSeconds"]) + float(c.get("durationSeconds") or 30),
                          "score": scan.MIN_SCORE, "what": f"viewers clipped this ({c.get('viewCount')} views); the scout didn't pick it",
                          "why": "viewer clip"})
+    # YouTube's "most replayed" peaks are the same kind of evidence for uploaded videos
+    for a, b, value in heatmap_peaks(v.get("heatmap") or [], 2):
+        at = (a + b) / 2
+        inside = any(x <= at <= y for x, y in ranges)
+        if inside and all(abs(at - m["at"]) > 45 for m in good):
+            good.append({"start": max(0.0, a - 15), "at": at, "end": b + 10, "score": scan.MIN_SCORE,
+                         "what": f"one of the most replayed parts of the video (replay level {value:.2f}); the scout didn't pick it",
+                         "why": "most replayed"})
     out = []
     for m in sorted(good, key=lambda m: m["at"]):
         n = sum(1 for c in clips if (c.get("video") or {}).get("id") == v["id"]
                 and abs(float(c.get("videoOffsetSeconds") or -999) - m["at"]) < 60)
         out.append({**m, "viewer_clips": n, "scout": {"what": m["what"], "why": m["why"], "score": m["score"]}})
     return out, chat
+
+
+def heatmap_peaks(heatmap: list, n: int, min_value: float = 0.5, skip_edges: float = 20.0) -> list:
+    """The n strongest "most replayed" spots, at least a minute apart. The very start of a video
+    always peaks (everyone watches the intro), so the first `skip_edges` seconds don't count."""
+    peaks = []
+    for a, b, value in sorted(heatmap, key=lambda h: -h[2]):
+        if value < min_value or a < skip_edges:
+            continue
+        if all(abs((a + b) / 2 - (x + y) / 2) > 60 for x, y, _ in peaks):
+            peaks.append((a, b, value))
+        if len(peaks) >= n:
+            break
+    return peaks
 
 
 def window(m: dict) -> tuple[float, float]:
@@ -311,7 +356,7 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
                 if ch["platform"] == "twitch":
                     vods, clips = twitch_vods(ch["login"], since)
                 elif ch["platform"] == "youtube":
-                    vods = youtube_vods(ch["login"], since)
+                    vods = youtube_vods(ch["login"], since, seen, camp["name"])
                 elif ch["platform"] == "kick":
                     vods = kick_vods(ch["login"], since)
                 else:
@@ -326,12 +371,12 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
                         continue
                     on_status(f"finding the best moments in {key}: {v['title'][:50]}")
                     s = store.settings()
-                    if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick"):
+                    if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick", "youtube"):
                         moments, chat = scout_moments(store, s["gemini_api_key"], ch, camp, v, clips, top, allowed, on_status)
                     else:
                         with tempfile.TemporaryDirectory() as tmp:
                             moments, chat = pick_moments(ch["platform"], v, clips, top, Path(tmp), allowed)
-                    m3u8 = (v.get("m3u8") or media_url(v["url"])) if moments else None
+                    m3u8 = (v.get("m3u8") or media_url(v["url"])) if moments and ch["platform"] != "youtube" else None
                     have = {Path(c["src_path"]).name for c in store.clips() if c["campaign"] == camp["name"]}
                     for i, m in enumerate(moments, 1):
                         out = clips_dir / f"{ch['platform']}_{v['id']}_{int(m['at'])}.mp4"
@@ -361,13 +406,23 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
     return result
 
 
+YT_FULL = "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b"
+
+
 def _ytdlp_section(url: str, start: float, end: float, out: Path) -> float:
+    """Just [start, end] of a YouTube video at up to 1080p. YouTube serves video and audio
+    separately (the only combined format is 360p), so pick both and merge. Cuts are re-encoded
+    at the exact times, so the moment lands where the scout said."""
+    import sys
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmpl = str(Path(tmp) / "sec.%(ext)s")
-        subprocess.run(["yt-dlp", "-q", "--no-warnings", "-f", "best[height<=1080]/best", "--download-sections",
-                        f"*{start:.0f}-{end:.0f}", "--merge-output-format", "mp4", "-o", tmpl, url],
-                       check=True, capture_output=True, timeout=900)
-        f = next(Path(tmp).glob("sec.*"))
-        shutil.move(str(f), out)
+        r = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", YT_FULL,
+                            "--download-sections", f"*{start:.1f}-{end:.1f}", "--force-keyframes-at-cuts",
+                            "--merge-output-format", "mp4", "-o", tmpl, url],
+                           capture_output=True, text=True, timeout=1200)
+        files = list(Path(tmp).glob("sec.*"))
+        if r.returncode != 0 or not files:
+            raise RuntimeError(f"YouTube download failed: {(r.stderr or r.stdout)[-300:]}")
+        shutil.move(str(files[0]), out)
     return start

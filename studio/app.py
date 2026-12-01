@@ -325,9 +325,12 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     # ---- clips ------------------------------------------------------------------
     @app.get("/api/clips")
     def clips(status: str | None = None):
+        from studio.postcopy import captions
+        camps = {c["name"]: c for c in store.campaigns()}
         out = []
         for c in store.clips(status):
             c.pop("words", None)
+            c["captions"] = captions(c.get("plan"), camps.get(c["campaign"]))
             c["has_video"] = bool(c.get("out_path")) and Path(c["out_path"]).exists()
             if c["has_video"]:
                 c["video_url"] = auth.sign(f"/api/clips/{c['id']}/video")
@@ -391,6 +394,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         import re
         import time as _time
         import zipfile
+        from studio.postcopy import caption_file
         from studio.sync import safe
         items = [c for c in (store.clip(i) for i in body.ids) if c and c.get("out_path") and Path(c["out_path"]).exists()]
         if not items:
@@ -406,9 +410,9 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
                 p = Path(c["out_path"])
                 arc = f"{safe(c['campaign'])}/{p.name}"
                 z.write(p, arc)
-                text = caption_text(c["plan"])
-                if text:
-                    z.writestr(re.sub(r"\.mp4$", ".caption.txt", arc), text + "\n")
+                text = caption_file(c["plan"], store.campaign(c["campaign"]))
+                if text.strip():
+                    z.writestr(re.sub(r"\.mp4$", ".caption.txt", arc), text)
         return {"url": auth.sign(f"/api/exports/{name}"), "count": len(items), "bytes": (exp / name).stat().st_size}
 
     @app.get("/api/exports/{name}")
@@ -590,14 +594,10 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     return app
 
 
-def caption_text(plan: dict | None) -> str:
-    post = (plan or {}).get("post") or {}
-    return "\n\n".join(x for x in [post.get("title", ""), post.get("caption", ""), " ".join(post.get("hashtags") or [])] if x)
-
-
 def worker_caption(store: Store, cid: int) -> None:
+    from studio.postcopy import caption_file
     c = store.clip(cid)
-    Path(c["out_path"]).with_suffix(".caption.txt").write_text(caption_text(c["plan"]) + "\n", encoding="utf-8")
+    Path(c["out_path"]).with_suffix(".caption.txt").write_text(caption_file(c["plan"], store.campaign(c["campaign"])), encoding="utf-8")
 
 
 def main(root: str = "studio_data", port: int = 8790, open_browser: bool = True) -> None:

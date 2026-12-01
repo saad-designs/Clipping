@@ -46,7 +46,7 @@ SCAN_SCHEMA = {
     },
 }
 
-SCAN_SYSTEM = """You are the clip scout for a short-form clipping channel. You watch and listen to a piece of a finished livestream (low resolution, that's expected) and find the moments that would make great vertical Shorts/Reels for strangers who have never heard of this streamer.
+SCAN_SYSTEM = """You are the clip scout for a short-form clipping channel. You watch and listen to a piece of a finished livestream or an uploaded YouTube video (low resolution, that's expected) and find the moments that would make great vertical Shorts/Reels for strangers who have never heard of this creator. For an already-edited YouTube video, look for moments that stand on their own in under a minute: a payoff, a reaction, a great line. Skip intros, sponsor reads, "subscribe" asks and outros.
 
 What makes a moment worth clipping (from strongest):
 - a genuine big reaction: screaming, crying laughing, rage, shock, panic, that the viewer can see and hear
@@ -63,14 +63,35 @@ def low_url(page_url: str) -> str:
     return media_url(page_url, LOW_FORMAT)
 
 
-def tiny(src: Path) -> bytes:
-    """Smallest copy the model can still read: 256 px, 2 fps, mono 32 kbps audio. ~1 MB/min."""
+def tiny(src: Path, start: float | None = None, length: float | None = None) -> bytes:
+    """Smallest copy the model can still read: 256 px, 2 fps, mono 32 kbps audio. ~1 MB/min.
+    `start`/`length`: take just that part of `src` (YouTube: pieces of one local low-res file)."""
+    cut = ([] if start is None else ["-ss", f"{start:.2f}"]) + ([] if length is None else ["-t", f"{length:.2f}"])
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "t.mp4"
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vf", "scale=256:-2,fps=2",
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *cut, "-i", str(src), "-vf", "scale=256:-2,fps=2",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "34", "-c:a", "aac", "-b:a", "32k", "-ac", "1",
                         "-movflags", "+faststart", str(out)], check=True, capture_output=True, timeout=600)
         return out.read_bytes()
+
+
+YT_LOW = "160+139/269+233/bv*[height<=240]+ba/worst"      # 144p video + 48 kbps audio: ~1 MB a minute
+
+
+def youtube_low(url: str, dest: Path) -> Path:
+    """The whole YouTube video, tiny, for the scout (YouTube can't be fetched piece by piece like Twitch)."""
+    import sys
+    if dest.exists() and dest.stat().st_size > 0:
+        return dest
+    tmpl = str(dest.with_suffix("")) + ".part-dl.%(ext)s"
+    r = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", YT_LOW, "--merge-output-format", "mp4",
+                        "-o", tmpl, url], capture_output=True, text=True, timeout=3600)
+    got = list(dest.parent.glob(dest.with_suffix("").name + ".part-dl.*"))
+    got = [g for g in got if g.suffix == ".mp4"] or got
+    if r.returncode != 0 or not got:
+        raise RuntimeError(f"YouTube download failed: {(r.stderr or r.stdout)[-300:]}")
+    got[0].replace(dest)
+    return dest
 
 
 def chunks(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -83,8 +104,9 @@ def chunks(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return out
 
 
-def hints(a: float, b: float, chat: list, viewer_clips: list) -> str:
-    """Chat activity per minute and viewer clips inside [a, b], in the piece's own time."""
+def hints(a: float, b: float, chat: list, viewer_clips: list, heatmap: list | None = None) -> str:
+    """Chat activity per minute, viewer clips and YouTube's "most replayed" spots inside [a, b],
+    in the piece's own time."""
     per_min = Counter(int((t - a) // 60) for t, _, _ in chat if a <= t < b)
     lines = []
     if per_min:
@@ -95,6 +117,11 @@ def hints(a: float, b: float, chat: list, viewer_clips: list) -> str:
     if vc:
         lines.append("Viewers made clips starting at: " + ", ".join(
             f"{float(c['videoOffsetSeconds']) - a:.0f}s ({c.get('viewCount', 0)} views)" for c in vc))
+    hm = [(s, e, val) for s, e, val in heatmap or [] if a <= s < b and s >= 20]
+    if hm:
+        top = sorted(hm, key=lambda h: -h[2])[:4]
+        lines.append("YouTube viewers rewatched these parts most (1.00 = the video's most replayed): " + ", ".join(
+            f"{int(s - a) // 60:02d}:{int(s - a) % 60:02d} ({val:.2f})" for s, e, val in sorted(top)))
     return "\n".join(lines) or "No chat replay for this part."
 
 
@@ -115,19 +142,25 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
     cache_file = cache_dir / f"{v['id']}.json"
     cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
     url = None
+    youtube = "youtube.com" in v.get("url", "")
+    low = cache_dir / f"{v['id']}.low.mp4"
     pieces = chunks(ranges)
     found: list[dict] = []
     for i, (a, b) in enumerate(pieces, 1):
         k = f"{a:.0f}-{b:.0f}"
         if k not in cache:
-            on_status(f"director is watching {streamer}'s stream: part {i}/{len(pieces)}")
-            url = url or low_url(v["url"])
-            with tempfile.TemporaryDirectory() as tmp:
-                from studio.sweep import hls_section
-                raw = Path(tmp) / "piece.mp4"
-                real_a = hls_section(url, a, b, raw)
-                video = tiny(raw)
-            res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips))
+            on_status(f"director is watching {streamer}'s {'video' if youtube else 'stream'}: part {i}/{len(pieces)}")
+            if youtube:
+                youtube_low(v["url"], low)
+                real_a, video = a, tiny(low, a, b - a)
+            else:
+                url = url or low_url(v["url"])
+                with tempfile.TemporaryDirectory() as tmp:
+                    from studio.sweep import hls_section
+                    raw = Path(tmp) / "piece.mp4"
+                    real_a = hls_section(url, a, b, raw)
+                    video = tiny(raw)
+            res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips, v.get("heatmap")))
             cache[k] = {"offset": real_a, "summary": res.get("summary", ""), "moments": res.get("moments") or [],
                         "model": res.get("_model"), "at": time.time()}
             cache_file.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -144,6 +177,7 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
                               "score": int(m["score"]), "what": m.get("what", ""), "why": m.get("why", "")})
             except (KeyError, TypeError, ValueError):
                 continue
+    low.unlink(missing_ok=True)          # every piece is cached now: the tiny copy isn't needed
     return dedupe(found)
 
 

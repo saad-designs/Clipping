@@ -290,10 +290,9 @@ class Worker:
         src = Path(clip["out_path"])
         dest = ready / src.name
         shutil.move(str(src), dest)
-        post = (clip["plan"] or {}).get("post") or {}
-        text = "\n\n".join(x for x in [post.get("title", ""), post.get("caption", ""),
-                                        " ".join(post.get("hashtags") or [])] if x)
-        dest.with_suffix(".caption.txt").write_text(text + "\n", encoding="utf-8")
+        from studio.postcopy import caption_file
+        dest.with_suffix(".caption.txt").write_text(caption_file(clip["plan"], self.store.campaign(clip["campaign"])),
+                                                    encoding="utf-8")
         self.store.update_clip(cid, status="approved", out_path=str(dest))
         return self.store.clip(cid)
 
