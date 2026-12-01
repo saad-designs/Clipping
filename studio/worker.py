@@ -60,9 +60,15 @@ def clip_stem(clip: dict) -> str:
 
 
 class Worker:
+    """Edits queued clips one after another. Finding new moments (the finished-streams check:
+    scouting and downloading) runs in its own thread, so clips get edited and reach Review while
+    the rest of a long check is still going."""
+
     def __init__(self, store: Store):
         self.store = store
-        self.status = "idle"            # shown on the dashboard
+        self.edit_status = "idle"       # what the editing loop is doing
+        self.sweep_status = ""          # what the stream check is doing ("" = not running)
+        self._sweep_thread: threading.Thread | None = None
         self.current: int | None = None
         self.last_sync: dict = {}
         self.jobs: list[dict] = []      # pending "Add video" jobs
@@ -73,6 +79,20 @@ class Worker:
         self._sweep_now = False
         self.director_wait_until = 0.0  # Gemini busy / out of quota: hold editing until then
         self.next_sweep_at = 0.0        # when the next finished-streams check runs
+
+    @property
+    def status(self) -> str:
+        """Shown on the dashboard: both jobs when both are running."""
+        parts = [p for p in (self.edit_status if self.edit_status != "idle" else "", self.sweep_status) if p]
+        return " · ".join(parts) or "idle"
+
+    @status.setter
+    def status(self, value: str) -> None:
+        self.edit_status = value
+
+    @property
+    def sweeping(self) -> bool:
+        return bool(self._sweep_thread and self._sweep_thread.is_alive())
 
     # ---- control --------------------------------------------------------------
     def start(self) -> None:
@@ -91,17 +111,24 @@ class Worker:
         self.jobs.append(job)
         self.wake()
 
+    def _sweep_in_background(self, s: dict) -> None:
+        def run():
+            r = self.sweep_once()
+            retry = 600 if r.get("errors") and not r.get("vods") else float(s.get("sweep_hours") or 2) * 3600
+            self.next_sweep_at = time.time() + retry
+            self.wake()
+        self.next_sweep_at = 0.0                    # "not scheduled": the running check blocks another one
+        self._sweep_thread = threading.Thread(target=run, name="studio-sweep", daemon=True)
+        self._sweep_thread.start()
+
     def _loop(self) -> None:
-        next_sync = next_sweep = 0.0
+        next_sync = 0.0
         while not self._stop.is_set():
             s = self.store.settings()
             if s.get("find_mode", "vods") == "vods":
-                if self._sweep_now or time.time() >= next_sweep:
+                if not self.sweeping and (self._sweep_now or time.time() >= self.next_sweep_at):
                     self._sweep_now = False
-                    r = self.sweep_once()
-                    retry = 600 if r.get("errors") and not r.get("vods") else float(s.get("sweep_hours") or 2) * 3600
-                    next_sweep = time.time() + retry
-                    self.next_sweep_at = next_sweep
+                    self._sweep_in_background(s)
             elif s.get("server_url") and time.time() >= next_sync:
                 r = self.sync_once()
                 # a failed check (e.g. the watcher on this PC is still starting) is retried soon
@@ -131,12 +158,13 @@ class Worker:
         from studio import sweep
         s = self.store.settings()
         try:
-            r = sweep.sweep(self.store, float(s.get("sweep_days") or 3), on_status=lambda m: setattr(self, "status", m))
+            r = sweep.sweep(self.store, float(s.get("sweep_days") or 3),
+                            on_status=lambda m: (setattr(self, "sweep_status", m), self.wake()))
         except Exception as e:
             log.exception("sweep failed")
             r = {"new_clips": 0, "vods": 0, "errors": [f"{type(e).__name__}: {e}"]}
         self.last_sweep = {**r, "at": time.time()}
-        self.status = "idle"
+        self.sweep_status = ""
         return r
 
     # ---- pulling captures from the server -----------------------------------------
