@@ -34,12 +34,13 @@ class PieceTests(unittest.TestCase):
 
 class WindowTests(unittest.TestCase):
     def test_scout_window_covers_setup_to_reaction(self):
-        self.assertEqual(sweep.window({"at": 500, "start": 470, "end": 520}), (464, 526))
-        a, b = sweep.window({"at": 500, "start": 300, "end": 700})       # capped at 100 s around the peak
-        self.assertLessEqual(b - a, 100)
+        # 20 s before the setup and 25 s after the reaction: room to cut on whole sentences
+        self.assertEqual(sweep.window({"at": 500, "start": 470, "end": 520}), (450, 545))
+        a, b = sweep.window({"at": 500, "start": 300, "end": 700})       # capped at 150 s around the peak
+        self.assertLessEqual(b - a, 150)
         self.assertTrue(a <= 500 <= b)
-        a, b = sweep.window({"at": 500, "start": 498, "end": 502})       # at least 30 s
-        self.assertGreaterEqual(b - a, 30)
+        a, b = sweep.window({"at": 500, "start": 498, "end": 502})       # at least 50 s
+        self.assertGreaterEqual(b - a, 50)
         self.assertEqual(sweep.window({"at": 500}), (500 - sweep.PRE, 500 + sweep.POST))
 
 

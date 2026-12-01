@@ -248,7 +248,14 @@ def validate(raw: dict, ctx: dict) -> dict:
     if end - start < lo:   # grow toward the end first, then the start
         end = min(dur, start + lo)
         start = max(0.0, end - lo)
-    segments = clean_segments(raw.get("_segments"), dur, lo, hi) if raw.get("_segments") else [[round(start, 2), round(end, 2)]]
+    story = raw.get("_story") or {}
+    payoff = _num(story.get("payoff_at"), None) if story.get("payoff_at") is not None else None
+    segments = clean_segments(raw.get("_segments"), dur, lo, hi, payoff) if raw.get("_segments") else [[round(start, 2), round(end, 2)]]
+    # cut on the speech, not on whatever second was named: whole sentences, no run-on
+    words = ctx.get("words") or []
+    if words:
+        snapped = snap_segments(segments, words, dur, story)
+        segments = clean_segments([{"from": a, "to": b} for a, b in snapped], dur, lo, hi, payoff)
     start, end = segments[0][0], segments[-1][1]
 
     fc = dict(ctx["facecam"] or {})
@@ -311,8 +318,128 @@ def validate(raw: dict, ctx: dict) -> dict:
     }
 
 
-def clean_segments(segs, dur: float, lo: float, hi: float) -> list[list[float]]:
-    """Kept parts: inside the clip, in order, no overlaps, no slivers, total within the campaign's length."""
+PAUSE = 0.45              # a gap between words this long is a natural cut point
+MAX_STRETCH = 6.0         # how far a cut may move to land on a sentence boundary
+RUN_ON_TAIL = 8.0         # a "next part of the video" sentence this close to the end is a run-on
+_SENT_END = re.compile(r"[.!?…]['\")\]]*$")
+# a new sentence starting with these, after the reaction, is the next segment of the video
+_NEW_TOPIC = re.compile(   # a real "next part" phrase; a bare "Okay" is usually still the reaction
+    r"^((all ?right|alright) (so|let'?s|now)|(okay|ok) (so )?(now|next|let'?s)|next|now let'?s|moving on|anyway|anyways)\b", re.I)
+_OUTRO = re.compile(r"\b(next video|subscribe|see you (guys )?(in|next|tomorrow)|that'?s (it|all) for)\b", re.I)
+
+
+def pauses(words: list[Word], gap: float = PAUSE) -> list[float]:
+    """Moments between words where a cut sounds natural (after a sentence or a pause)."""
+    out = []
+    for a, b in zip(words, words[1:]):
+        if b.start - a.end >= gap or _SENT_END.search(a.text.strip()):
+            out.append(round((a.end + b.start) / 2, 2))
+    return out
+
+
+def _sentence_starts(words: list[Word]) -> list[int]:
+    return [0] + [i + 1 for i, (a, b) in enumerate(zip(words, words[1:]))
+                  if b.start - a.end >= PAUSE or _SENT_END.search(a.text.strip())]
+
+
+def snap_segments(segs: list[list[float]], words: list[Word], dur: float, story: dict | None = None) -> list[list[float]]:
+    """Move the cut points onto the speech so a clip never starts or ends mid-sentence, and
+    doesn't run into the next part of the video.
+
+    - start: back to the start of the sentence it lands in (at most 6 s; else forward to the next one)
+    - end: on to the end of the sentence it lands in (at most 6 s), plus a short tail
+    - after the reaction, a new sentence like "All right, now let's…" is the next segment: end before it
+    - jump cuts inside the clip never cut through a word
+    """
+    if not words or not segs:
+        return segs
+    words = sorted(words, key=lambda w: w.start)
+    starts = _sentence_starts(words)
+    sent_start_times = [words[i].start for i in starts]
+    sent_end_times = [words[j - 1].end for j in starts[1:]] + [words[-1].end]
+    out = [list(s) for s in segs]
+
+    def inside_sentence(t: float) -> tuple[int, int] | None:
+        """(first word, last word) of the sentence being spoken at time t (strictly inside), or None in a pause."""
+        for k, i in enumerate(starts):
+            j = (starts[k + 1] - 1) if k + 1 < len(starts) else len(words) - 1
+            if words[i].start + 0.05 < t < words[j].end - 0.05:
+                return i, j
+        return None
+
+    def lead_in(i: int) -> float:
+        """A moment before word i starts, without reaching back into the word before it."""
+        floor = words[i - 1].end + 0.02 if i > 0 else 0.0
+        return max(floor, words[i].start - 0.25, 0.0)
+
+    def tail(j: int) -> float:
+        """A moment after word j ends, without reaching into the word after it."""
+        ceil = words[j + 1].start - 0.03 if j + 1 < len(words) else dur
+        return min(ceil, words[j].end + 0.4, dur)
+
+    def nearest_gap(t: float) -> float:
+        """The closest point between two words (no cut through a word)."""
+        for w in words:
+            if w.start < t < w.end:
+                return w.end + 0.02 if (w.end - t) < (t - w.start) else w.start - 0.02
+        return t
+
+    # start of the clip: back to the start of its sentence
+    a = out[0][0]
+    hit = inside_sentence(a)
+    if hit:
+        back = lead_in(hit[0])
+        if a - back <= MAX_STRETCH:
+            out[0][0] = back
+        else:
+            nxt = [k for k in starts if words[k].start > a]
+            if nxt and words[nxt[0]].start - a <= MAX_STRETCH and words[nxt[0]].start < out[0][1] - 1:
+                out[0][0] = lead_in(nxt[0])
+            else:
+                out[0][0] = nearest_gap(a)
+    # end of the clip: on to the end of its sentence (a long run-on sentence: just don't cut a word)
+    b = out[-1][1]
+    hit = inside_sentence(b)
+    if hit:
+        fwd = tail(hit[1])
+        added = " ".join(w.text for w in words if b <= w.start < fwd)
+        if fwd - b <= MAX_STRETCH and not _OUTRO.search(added):    # never stretch into "next video / subscribe"
+            out[-1][1] = fwd
+        else:
+            prev = [t for t in sent_end_times if b - 3.0 <= t < b and t > out[-1][0] + 1]
+            out[-1][1] = min(dur, prev[-1] + 0.3) if prev else nearest_gap(b)
+    # don't run into the next segment of the video
+    reaction = (story or {}).get("reaction_at")
+    if reaction is not None:
+        try:
+            reaction = float(reaction)
+        except (TypeError, ValueError):
+            reaction = None
+    if reaction is not None:
+        # only the tail: a "next part" sentence in the last few seconds is a run-on; earlier ones
+        # are part of the bit the director chose to keep
+        tail_from = out[-1][1] - RUN_ON_TAIL
+        for i in starts:
+            t = words[i].start
+            phrase = " ".join(w.text.strip(" ,.!?") for w in words[i:i + 3])
+            if max(reaction + 1.5, tail_from) < t < out[-1][1] and t - 0.15 > out[-1][0] + 1 and _NEW_TOPIC.match(phrase):
+                out[-1][1] = t - 0.15
+                break
+    # jump cuts: never through a word
+    for k in range(len(out) - 1):
+        end_k, start_n = out[k][1], out[k + 1][0]
+        for w in words:
+            if w.start < end_k < w.end:
+                out[k][1] = min(w.end + 0.05, start_n)
+            if w.start < start_n < w.end:
+                out[k + 1][0] = max(w.start - 0.05, out[k][1])
+    return [[round(x, 2), round(y, 2)] for x, y in out if y - x > 0.6]
+
+
+def clean_segments(segs, dur: float, lo: float, hi: float, payoff: float | None = None) -> list[list[float]]:
+    """Kept parts: inside the clip, in order, no overlaps, no slivers, total within the campaign's length.
+    Too long: trim the setup (the start) first, never closer than 3 s before the payoff; only then
+    the end. The ending is the payoff and the reaction: cutting it is what ruins a clip."""
     out: list[list[float]] = []
     for s in sorted(((min(max(_num(x.get("from"), 0), 0), dur), min(max(_num(x.get("to"), 0), 0), dur))
                      for x in segs if isinstance(x, dict)), key=lambda p: p[0]):
@@ -326,7 +453,17 @@ def clean_segments(segs, dur: float, lo: float, hi: float) -> list[list[float]]:
     if not out:
         return [[0.0, min(dur, hi or dur)]]
     total = sum(b - a for a, b in out)
-    while hi and total > hi:                       # too long: shorten from the end
+    if hi and total > hi and payoff is not None:   # too long: shorten the setup first
+        limit = payoff - 3
+        while total > hi and out and out[0][0] < limit:
+            a, b = out[0]
+            cut = min(total - hi, limit - a, b - a)
+            if cut >= b - a - 0.6 and len(out) > 1:
+                out.pop(0)
+            else:
+                out[0][0] = a + cut
+            total = sum(b - a for a, b in out)
+    while hi and total > hi:                       # still too long: shorten from the end
         a, b = out[-1]
         cut = min(total - hi, b - a)
         if cut >= b - a - 0.6 and len(out) > 1:

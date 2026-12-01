@@ -36,9 +36,9 @@ SCAN_SCHEMA = {
         "moments": {"type": "array", "description": "every moment in this video that could be a great Short; empty if none",
                     "items": {"type": "object", "required": ["start", "peak", "end", "what", "why", "score"],
                               "properties": {
-                                  "start": {"type": "string", "description": "MM:SS from the start of THIS video where the setup begins, e.g. \"07:42\""},
+                                  "start": {"type": "string", "description": "MM:SS from the start of THIS video where the setup begins (the first sentence or action you need to get the moment), e.g. \"07:42\""},
                                   "peak": {"type": "string", "description": "MM:SS of the payoff / biggest reaction"},
-                                  "end": {"type": "string", "description": "MM:SS when the reaction has landed"},
+                                  "end": {"type": "string", "description": "MM:SS when the reaction has fully landed, before the next part of the video starts (be generous rather than early)"},
                                   "what": {"type": "string", "description": "what happens, concretely"},
                                   "why": {"type": "string", "description": "why a stranger scrolling would stop and watch to the end"},
                                   "score": {"type": "integer", "description": "1-10, strict: 5 = fine, 7 = good Short, 9+ = could go viral"},

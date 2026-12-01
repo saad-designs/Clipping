@@ -328,11 +328,13 @@ def window(m: dict) -> tuple[float, float]:
     at = m["at"]
     if "start" not in m:
         return max(0.0, at - PRE), at + POST
-    start, stop = min(m["start"], at - 5) - 6, max(m["end"], at + 5) + 6
-    if stop - start > 100:
-        start, stop = max(start, at - 60), min(stop, max(start, at - 60) + 100)
-    if stop - start < 30:
-        pad = (30 - (stop - start)) / 2
+    # generous room both sides: the scout's times are from a tiny low-fps copy and can be off by
+    # several seconds, and the director needs the whole setup and the whole reaction to cut well
+    start, stop = min(m["start"], at - 5) - 20, max(m["end"], at + 5) + 25
+    if stop - start > 150:
+        start, stop = max(start, at - 80), min(stop, max(start, at - 80) + 150)
+    if stop - start < 50:
+        pad = (50 - (stop - start)) / 2
         start, stop = start - pad, stop + pad
     return max(0.0, start), stop
 

@@ -128,7 +128,7 @@ How you work:
 2. Judge honestly. A clip is worth posting when something happens AND the streamer reacts or says something worth hearing. A cutscene the streamer just watches silently, a menu, or nothing happening = post: false. Don't inflate scores: 5 is average, 8+ is genuinely good.
 3. Find the story: setup (what makes us care), payoff (the thing that happens), reaction (the streamer's response). Most clips should end shortly after the reaction lands.
 4. Direct the edit. Every move needs a reason you saw or heard:
-   - keep: start right before the setup, no warm-up. Cut out dead air (nobody talking, nothing happening, more than ~1.5 s) as jump cuts, but never cut through action or a sentence. Total length must respect the campaign's min/max seconds.
+   - keep: ONE complete moment, whole. Start at the beginning of the sentence or action that sets it up (no warm-up before it). End right after the reaction has fully landed, and BEFORE the next part of the video begins (a new task, "All right…", "Okay, now…", "Next…", a scene change). Never start or end in the middle of a sentence or an action: use the SPEECH PAUSES list as your cut points. Cut out dead air (nobody talking, nothing happening, more than ~1.5 s) as jump cuts, never through a sentence and never through the build-up to the payoff. Total length must respect the campaign's min/max seconds: if the moment is too long, trim the start of the setup or the dead air, NEVER the payoff or the reaction. If the whole moment can't fit, it's not a good clip: set post=false and say why.
    - zooms: only when they show something better. target "face" when the streamer's reaction is the point (punch in as it happens); target "game" when a small detail on screen matters. 0 zooms is fine. Never zoom just to add motion.
    - hook: a short line that makes someone stay, describing what really happens (no lies, no clickbait the clip doesn't pay off). Sound like a person, not a template. Use the streamer's pronoun given. No emoji in the hook. Must not mock or show the streamer in a negative light.
    - layout: facecam_split when there's a webcam and the reaction matters; face_crop when the person fills the frame; game_only when the webcam doesn't add anything; blur_fit when the wide frame must stay.
@@ -273,9 +273,14 @@ def build_prompt(ctx: dict) -> str:
     }
     if ctx.get("scout"):     # the scout watched the whole stream and picked this moment for a reason
         info["scout_picked_this_because"] = ctx["scout"]
+    from studio.director import pauses
+    words = ctx.get("words") or []
     parts = ["CLIP INFO\n" + json.dumps(info, ensure_ascii=False, indent=1),
              "TRANSCRIPT (speech-to-text of everything audible, streamer AND game; [t] = seconds)\n"
-             + (transcript_text(ctx.get("words") or []) or "(nothing said)")]
+             + (transcript_text(words) or "(nothing said)")]
+    if words:
+        parts.append("SPEECH PAUSES (seconds where a sentence ends or speech pauses: the only clean places to start, end or "
+                     "jump-cut; cuts elsewhere are moved to the nearest one)\n" + ", ".join(f"{p:.1f}" for p in pauses(words)))
     if ctx.get("notes"):
         prev = ctx.get("previous_plan") or {}
         parts.append(f"RE-EDIT. The user reviewed your last edit and asks: {ctx['notes']!r}\n"
