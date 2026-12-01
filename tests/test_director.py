@@ -42,6 +42,15 @@ class ValidateTests(unittest.TestCase):
         p = director.validate(raw(hashtags=["gaming", "#ad"]), ctx())
         self.assertEqual(p["post"]["hashtags"], ["#gaming", "#ad", "@brand"])
 
+    def test_required_name_goes_in_the_caption_text(self):
+        need = {"campaign": {"required_text": ["Gabby", "#gabbygolfgirl"]}}
+        p = director.validate(raw(post_caption="this putt was not real"), ctx(**need))
+        self.assertEqual(p["post"]["caption"], "Gabby: this putt was not real")
+        self.assertNotIn("Gabby", p["post"]["hashtags"])
+        self.assertIn("#gabbygolfgirl", p["post"]["hashtags"])
+        p = director.validate(raw(post_caption="gabby really said that"), ctx(**need))
+        self.assertEqual(p["post"]["caption"], "gabby really said that")      # already named: left alone
+
     def test_min_length_enforced(self):
         p = director.validate(raw(keep_start=20, keep_end=24), ctx())
         self.assertGreaterEqual(p["keep"][1] - p["keep"][0], 15)

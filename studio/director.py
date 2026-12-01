@@ -297,9 +297,13 @@ def validate(raw: dict, ctx: dict) -> dict:
         logo = {"corner": corner, "scale": float(c.get("logo_scale") or 0.16)}
 
     tags = [t if t.startswith(("#", "@")) else f"#{t}" for t in (raw.get("hashtags") or []) if t.strip()]
+    caption = str(raw.get("post_caption") or "").strip()
     for req in c.get("required_text") or []:     # campaign requirements always make it in
-        if req not in tags and req not in (raw.get("post_caption") or ""):
-            tags.append(req)
+        if req.startswith(("#", "@")):
+            if req not in tags and req not in caption:
+                tags.append(req)
+        elif req.lower() not in caption.lower():  # a plain word (a name): it goes in the caption text itself
+            caption = f"{req}: {caption}" if caption else req
     q = int(min(max(_num(raw.get("quality"), 5), 1), 10))
     return {
         "keep": [round(start, 2), round(end, 2)], "layout": layout, "game_x": min(max(_num(raw.get("game_x"), 0.5), 0), 1),
@@ -308,7 +312,7 @@ def validate(raw: dict, ctx: dict) -> dict:
         "caption_style": style, "emphasis_words": [str(w) for w in raw.get("emphasis_words") or []][:4],
         "zooms": zooms, "sfx": sfx, "logo": logo,
         "post": {"title": str(raw.get("post_title") or " ".join(w[:1].upper() + w[1:].lower() for w in hook_text.split()))[:100],
-                 "caption": str(raw.get("post_caption") or ""), "hashtags": tags},
+                 "caption": caption, "hashtags": tags},
         "why": str(raw.get("why") or ""), "quality": q,
         "skip": bool(raw.get("skip")), "skip_reason": str(raw.get("skip_reason") or ""),
         "source": raw.get("_source", "ai"), "usage": raw.get("_usage"), "kind": raw.get("_kind"),
