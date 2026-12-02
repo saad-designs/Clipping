@@ -34,7 +34,7 @@ API_REVISION = "2026-05-20"
 # Best first. Free tier: each model has its own daily request limit (20/day for the top ones),
 # so the chain is also how a busy day gets more requests in.
 MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-LAYOUTS = ["facecam_split", "follow", "blur_fit", "game_only"]
+LAYOUTS = ["facecam_split", "follow", "cam_only", "blur_fit", "game_only"]
 _exhausted: dict[str, float] = {}      # model -> time it ran out of free quota (skip it for a while)
 _busy: dict[str, float] = {}           # model -> time it was still overloaded after retries
 
@@ -107,7 +107,7 @@ SCHEMA = {
         "layout": {"type": "string", "enum": LAYOUTS},
         "layout_why": {"type": "string"},
         "game_x": {"type": "number", "description": "0..1 horizontal focus for the gameplay crop (0.5 = centre)"},
-        "focus": {"type": "array", "description": "layout follow only ([] otherwise): where the STREAMER's face is, one point every 2 seconds and at every quick move",
+        "focus": {"type": "array", "description": "layouts follow and cam_only only ([] otherwise): where the STREAMER's face is, one point every 2 seconds and at every quick move",
                   "items": {"type": "object", "required": ["t", "x"],
                             "properties": {"t": {"type": "number"},
                                            "x": {"type": "number", "description": "0 = left edge of the frame, 1 = right edge"}}}},
@@ -135,7 +135,7 @@ How you work:
    - keep: ONE complete moment, whole. Start at the beginning of the sentence or action that sets it up (no warm-up before it). End right after the reaction has fully landed, and BEFORE the next part of the video begins (a new task, "All right…", "Okay, now…", "Next…", a scene change). Never start or end in the middle of a sentence or an action: use the SPEECH PAUSES list as your cut points. Cut out dead air (nobody talking, nothing happening, more than ~1.5 s) as jump cuts, never through a sentence and never through the build-up to the payoff. Total length must respect the campaign's min/max seconds: if the moment is too long, trim the start of the setup or the dead air, NEVER the payoff or the reaction. If the whole moment can't fit, it's not a good clip: set post=false and say why.
    - zooms: only when they show something better. target "face" when the streamer's reaction is the point (punch in as it happens); target "game" when a small detail on screen matters. 0 zooms is fine. Never zoom just to add motion.
    - hook: a short line that makes someone stay, describing what really happens (no lies, no clickbait the clip doesn't pay off). Sound like a person, not a template. Use the streamer's pronoun given. No emoji in the hook. Must not mock or show the streamer in a negative light.
-   - layout: facecam_split when there's a webcam and the reaction matters; follow when the camera itself fills the screen (IRL, just chatting, no small webcam box over a game or page): also fill in focus, tracking the streamer and not the other people; when a webcam box sits over a page or post they read and react to, use facecam_split; game_only when the webcam doesn't add anything; blur_fit when the wide frame must stay.
+   - layout: facecam_split when there's a webcam and the reaction matters; follow when the camera itself fills the screen (IRL, just chatting, no small webcam box over a game or page): also fill in focus, tracking the streamer and not the other people; when a webcam box sits over a page or post they read and react to, use facecam_split; cam_only (just the webcam box, no game or page; fill in focus, in whole-frame x) when the screen shows nothing that matters, or when the user asks for only the camera; game_only when the webcam doesn't add anything; blur_fit when the wide frame must stay.
    - caption_style: pick one that fits the mood; avoid the recently used ones listed.
    - post_caption: one natural line in the campaign's language, may include one emoji. Required hashtags/tags are added automatically.
 All times are seconds in the SOURCE clip's timeline (0 = first frame of the video you're given)."""

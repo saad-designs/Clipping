@@ -147,6 +147,18 @@ def layout_graph(layout: str, facecam: dict | None, game_x: float = 0.5, blur_zo
              + _zoomed("cam0", "cam", W, cam_h, cam_zoom) + ";" + _zoomed("game0", "game", W, game_h, game_zoom) + ";"
              f"[cam][game]vstack[lay]")
         return g, {"hook_y": cam_h, "caption_y": cam_h + int(game_h * 0.62)}
+    if layout == "cam_only" and facecam and facecam.get("cam"):
+        # just the webcam box, following the person. Webcams are small, so a wide window (2/3 of the box)
+        # keeps the enlargement down; blurred bars fill the rest. focus is in whole-frame units.
+        fh = _even(W * 8 / 9)
+        top = (H - fh) // 2
+        cx, _, cw, _ = facecam["cam"]
+        g = (f"[0:v]{_rect(facecam['cam'])},split=2[bg][fg];"
+             f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:3,eq=brightness=-0.12[bgb];"
+             f"[fg]scale={W}:{fh}:force_original_aspect_ratio=increase:flags=lanczos,"
+             f"crop={W}:{fh}:'min(max(iw*(({focus})-{cx:.4f})/{cw:.4f}-{W // 2},0),iw-{W})':(ih-{fh})/2[fgs];"
+             f"[bgb][fgs]overlay=0:{top}[lay]")
+        return g, {"hook_y": top - 110, "caption_y": top + fh + 110}
     if layout == "follow":      # full-screen camera: a 4:5 window that follows the person, blurred bars above and below
         fh = _even(W * 5 / 4)
         top = (H - fh) // 2

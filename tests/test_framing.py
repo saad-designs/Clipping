@@ -68,6 +68,22 @@ class FollowTests(unittest.TestCase):
             self.assertGreater(pixel(0.1)[0], 150)
             self.assertGreater(pixel(1.8)[2], 150)
 
+    def test_cam_only_shows_just_the_webcam(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d) / "s.mp4", Path(d) / "o.mp4"
+            # green page; webcam box top left: red on its left half, blue on its right half
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                            "color=lime:s=640x360:d=2,drawbox=w=100:h=112:c=red:t=fill,drawbox=x=100:w=100:h=112:c=blue:t=fill",
+                            str(src)], check=True)
+            plan = {"keep": [0, 2], "segments": [[0, 2]], "layout": "cam_only", "focus": [{"t": 0, "x": 0.3}],
+                    "zooms": [], "sfx": [], "hook": None}
+            render.render(src, plan, out, facecam={"cam": [0, 0, 200 / 640, 112 / 360]}, encoder="libx264")
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(out), "-frames:v", "1",
+                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+            im = np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3)
+            self.assertGreater(im[960, 800][2], 150)                       # followed to the right half
+            self.assertLess(im[::40, ::40, 1].max(), 100)                  # no page anywhere
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,7 @@ from studio.editor.transcribe import Word
 
 log = logging.getLogger("director")
 
-LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only", "follow"]
+LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only", "follow", "cam_only"]
 CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right", "none"]
 STYLES = list(PRESETS)
 SOUNDS = sorted(SFX) or ["boom", "whoosh", "pop", "riser", "ding", "bass_drop"]
@@ -269,10 +269,12 @@ def validate(raw: dict, ctx: dict) -> dict:
     if layout == "facecam_split" and not fc.get("cam"):
         layout = "face_crop" if fc.get("kind") == "center_face" else "blur_fit"
 
+    if layout == "cam_only" and not fc.get("cam"):
+        layout = "blur_fit"
     if layout == "follow" and fc.get("overlay"):    # there is a real webcam box: the camera isn't full screen
         layout = "facecam_split"
     focus = [{"t": round(_num(p.get("t"), 0), 2), "x": round(min(max(_num(p.get("x"), 0.5), 0), 1), 3)}
-             for p in raw.get("_focus") or [] if isinstance(p, dict)] if layout == "follow" else []
+             for p in raw.get("_focus") or [] if isinstance(p, dict)] if layout in ("follow", "cam_only") else []
 
     def inside(t: float) -> bool:
         return any(a + 0.2 <= t <= b - 0.3 for a, b in segments)
