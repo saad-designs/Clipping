@@ -70,6 +70,37 @@ def stream_gain(src: Path, start: float, dur: float) -> float:
     return max(-20.0, min(24.0, TARGET_LUFS - measured))
 
 
+def focus_expr(focus, timeline: Timeline) -> str:
+    """Where the followed person is (0..1 of the width) over output time, as an ffmpeg expression.
+    Glides between the points; jumps only at jump cuts. Small moves are ignored so the crop doesn't wobble."""
+    pts = []
+    for p in sorted(focus or [], key=lambda p: p["t"]):
+        x = min(max(float(p["x"]), 0.0), 1.0)
+        pts.append((float(p["t"]), pts[-1][1] if pts and abs(x - pts[-1][1]) < 0.04 else x))
+    if not pts:
+        return "0.5"
+
+    def at(t):
+        if t <= pts[0][0]:
+            return pts[0][1]
+        for (t0, x0), (t1, x1) in zip(pts, pts[1:]):
+            if t <= t1:
+                return x0 + (x1 - x0) * (t - t0) / max(t1 - t0, 1e-6)
+        return pts[-1][1]
+
+    terms, acc = [], 0.0
+    for a, b in timeline.segments:
+        knots = [a] + [t for t, _ in pts if a < t < b] + [b]
+        for t0, t1 in zip(knots, knots[1:]):
+            if t1 - t0 < 0.01:
+                continue
+            o0, o1, x0, x1 = acc + t0 - a, acc + t1 - a, at(t0), at(t1)
+            terms.append(f"gte(t,{o0:.3f})*lt(t,{o1:.3f})*({x0:.4f}+({x1 - x0:.4f})*(t-{o0:.3f})/{o1 - o0:.3f})")
+        acc += b - a
+    terms.append(f"gte(t,{acc:.3f})*{at(timeline.segments[-1][1]):.4f}")
+    return "+".join(terms)
+
+
 def _even(n: float) -> int:
     return int(n) // 2 * 2
 
@@ -100,7 +131,8 @@ def _zoomed(label_in: str, label_out: str, w: int, h: int, zx: str | None) -> st
 
 
 def layout_graph(layout: str, facecam: dict | None, game_x: float = 0.5, blur_zoom: float = 1.25,
-                 cam_zoom: str | None = None, game_zoom: str | None = None) -> tuple[str, dict]:
+                 cam_zoom: str | None = None, game_zoom: str | None = None,
+                 focus: str = "0.5") -> tuple[str, dict]:
     """Filter graph from [0:v] to [lay] (1080x1920). Also returns where text fits best.
     cam_zoom / game_zoom: punch-ins on just the webcam panel or just the gameplay panel (split layout)."""
     gx = min(max(game_x, 0.0), 1.0)
@@ -115,6 +147,14 @@ def layout_graph(layout: str, facecam: dict | None, game_x: float = 0.5, blur_zo
              + _zoomed("cam0", "cam", W, cam_h, cam_zoom) + ";" + _zoomed("game0", "game", W, game_h, game_zoom) + ";"
              f"[cam][game]vstack[lay]")
         return g, {"hook_y": cam_h, "caption_y": cam_h + int(game_h * 0.62)}
+    if layout == "follow":      # full-screen camera: a 4:5 window that follows the person, blurred bars above and below
+        fh = _even(W * 5 / 4)
+        top = (H - fh) // 2
+        g = (f"[0:v]split=2[bg][fg];"
+             f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:3,eq=brightness=-0.12[bgb];"
+             f"[fg]scale=-2:{fh},crop={W}:{fh}:'min(max(iw*({focus})-{W // 2},0),iw-{W})':0[fgs];"
+             f"[bgb][fgs]overlay=0:{top}[lay]")
+        return g, {"hook_y": top - 70, "caption_y": top + int(fh * 0.86)}
     if layout == "face_crop":
         fx = gx
         if facecam and facecam.get("face"):
@@ -163,7 +203,8 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
         tgt = z.get("target") if split and z.get("target") in ("face", "game") else "full"
         by_target[tgt].append({"at": at, "strength": z.get("strength", 0.15)})
     graph, spots = layout_graph(plan["layout"], facecam, plan.get("game_x", 0.5),
-                                cam_zoom=zoom_expr(by_target["face"]), game_zoom=zoom_expr(by_target["game"]))
+                                cam_zoom=zoom_expr(by_target["face"]), game_zoom=zoom_expr(by_target["game"]),
+                                focus=focus_expr(plan.get("focus"), timeline))
     if len(segments) > 1:      # jump cuts: keep only the chosen parts of the trimmed input
         sel = "+".join(f"between(t,{a - start:.3f},{b - start:.3f})" for a, b in segments)
         graph = f"[0:v]select='{sel}',setpts=N/FRAME_RATE/TB[vsel];" + graph.replace("[0:v]", "[vsel]", 1)

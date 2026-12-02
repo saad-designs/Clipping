@@ -25,7 +25,7 @@ from studio.editor.transcribe import Word
 
 log = logging.getLogger("director")
 
-LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only"]
+LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only", "follow"]
 CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right", "none"]
 STYLES = list(PRESETS)
 SOUNDS = sorted(SFX) or ["boom", "whoosh", "pop", "riser", "ding", "bass_drop"]
@@ -269,6 +269,11 @@ def validate(raw: dict, ctx: dict) -> dict:
     if layout == "facecam_split" and not fc.get("cam"):
         layout = "face_crop" if fc.get("kind") == "center_face" else "blur_fit"
 
+    if layout == "follow" and fc.get("overlay"):    # there is a real webcam box: the camera isn't full screen
+        layout = "facecam_split"
+    focus = [{"t": round(_num(p.get("t"), 0), 2), "x": round(min(max(_num(p.get("x"), 0.5), 0), 1), 3)}
+             for p in raw.get("_focus") or [] if isinstance(p, dict)] if layout == "follow" else []
+
     def inside(t: float) -> bool:
         return any(a + 0.2 <= t <= b - 0.3 for a, b in segments)
 
@@ -317,7 +322,7 @@ def validate(raw: dict, ctx: dict) -> dict:
         "why": str(raw.get("why") or ""), "quality": q,
         "skip": bool(raw.get("skip")), "skip_reason": str(raw.get("skip_reason") or ""),
         "source": raw.get("_source", "ai"), "usage": raw.get("_usage"), "kind": raw.get("_kind"),
-        "segments": segments, "speech": [s for s in raw.get("_speech") or [] if isinstance(s, dict)],
+        "segments": segments, "focus": focus, "speech": [s for s in raw.get("_speech") or [] if isinstance(s, dict)],
         "watched": raw.get("_watched") or None, "story": raw.get("_story") or None,
         "hook_why": raw.get("_hook_why") or "", "layout_why": raw.get("_layout_why") or "",
     }
@@ -516,7 +521,7 @@ def plan(ctx: dict, clip_path, settings: dict) -> dict:
     if raw is None:
         prev = ctx.get("previous_plan")
         if ctx.get("notes") and prev:      # re-edit: start from the last plan, apply the notes
-            base = {"keep_start": prev["keep"][0], "keep_end": prev["keep"][1], "layout": prev["layout"],
+            base = {"keep_start": prev["keep"][0], "keep_end": prev["keep"][1], "layout": prev["layout"], "_focus": prev.get("focus"),
                     "game_x": prev.get("game_x", 0.5), "hook_text": (prev.get("hook") or {}).get("text", ""),
                     "hook_seconds": (prev.get("hook") or {}).get("seconds", 2.5), "caption_style": prev["caption_style"],
                     "emphasis_words": prev.get("emphasis_words", []), "zooms": prev.get("zooms", []), "sfx": prev.get("sfx", []),

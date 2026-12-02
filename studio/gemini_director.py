@@ -34,7 +34,7 @@ API_REVISION = "2026-05-20"
 # Best first. Free tier: each model has its own daily request limit (20/day for the top ones),
 # so the chain is also how a busy day gets more requests in.
 MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only"]
+LAYOUTS = ["facecam_split", "follow", "blur_fit", "game_only"]
 _exhausted: dict[str, float] = {}      # model -> time it ran out of free quota (skip it for a while)
 _busy: dict[str, float] = {}           # model -> time it was still overloaded after retries
 
@@ -77,7 +77,7 @@ def _available_at(model: str) -> float:
 SCHEMA = {
     "type": "object",
     "required": ["watched", "speech", "verdict", "story", "keep", "layout", "layout_why", "zooms", "hook",
-                 "caption_style", "emphasis_words", "post_caption", "game_x"],
+                 "caption_style", "emphasis_words", "post_caption", "game_x", "focus"],
     "properties": {
         "watched": {
             "type": "object", "required": ["summary", "timeline"],
@@ -107,6 +107,10 @@ SCHEMA = {
         "layout": {"type": "string", "enum": LAYOUTS},
         "layout_why": {"type": "string"},
         "game_x": {"type": "number", "description": "0..1 horizontal focus for the gameplay crop (0.5 = centre)"},
+        "focus": {"type": "array", "description": "layout follow only ([] otherwise): where the STREAMER's face is, one point every 2 seconds and at every quick move",
+                  "items": {"type": "object", "required": ["t", "x"],
+                            "properties": {"t": {"type": "number"},
+                                           "x": {"type": "number", "description": "0 = left edge of the frame, 1 = right edge"}}}},
         "zooms": {"type": "array", "description": "0-3 punch-ins, each tied to something that happens",
                   "items": {"type": "object", "required": ["at", "target", "strength", "why"],
                             "properties": {"at": {"type": "number"},
@@ -131,7 +135,7 @@ How you work:
    - keep: ONE complete moment, whole. Start at the beginning of the sentence or action that sets it up (no warm-up before it). End right after the reaction has fully landed, and BEFORE the next part of the video begins (a new task, "All right…", "Okay, now…", "Next…", a scene change). Never start or end in the middle of a sentence or an action: use the SPEECH PAUSES list as your cut points. Cut out dead air (nobody talking, nothing happening, more than ~1.5 s) as jump cuts, never through a sentence and never through the build-up to the payoff. Total length must respect the campaign's min/max seconds: if the moment is too long, trim the start of the setup or the dead air, NEVER the payoff or the reaction. If the whole moment can't fit, it's not a good clip: set post=false and say why.
    - zooms: only when they show something better. target "face" when the streamer's reaction is the point (punch in as it happens); target "game" when a small detail on screen matters. 0 zooms is fine. Never zoom just to add motion.
    - hook: a short line that makes someone stay, describing what really happens (no lies, no clickbait the clip doesn't pay off). Sound like a person, not a template. Use the streamer's pronoun given. No emoji in the hook. Must not mock or show the streamer in a negative light.
-   - layout: facecam_split when there's a webcam and the reaction matters; face_crop when the person fills the frame; game_only when the webcam doesn't add anything; blur_fit when the wide frame must stay.
+   - layout: facecam_split when there's a webcam and the reaction matters; follow when the camera itself fills the screen (IRL, just chatting, no small webcam box over a game or page): also fill in focus, tracking the streamer and not the other people; when a webcam box sits over a page or post they read and react to, use facecam_split; game_only when the webcam doesn't add anything; blur_fit when the wide frame must stay.
    - caption_style: pick one that fits the mood; avoid the recently used ones listed.
    - post_caption: one natural line in the campaign's language, may include one emoji. Required hashtags/tags are added automatically.
 All times are seconds in the SOURCE clip's timeline (0 = first frame of the video you're given)."""
@@ -267,7 +271,8 @@ def build_prompt(ctx: dict) -> str:
         "chat_spammed": (ctx.get("signals") or {}).get("top_chat") or [],
         "viewer_made_clips_here": ctx.get("viewer_clips", 0),
         "loudest_seconds": [[round(t, 1), round(l, 1)] for t, l in sorted(loud)],
-        "webcam_found": (ctx.get("facecam") or {}).get("kind") == "webcam",
+        "webcam_found": (ctx.get("facecam") or {}).get("kind") == "webcam"
+                        and ((ctx["facecam"].get("overlay") or ctx["facecam"].get("source") == "manual") or "not sure: judge by eye"),
         "recent_caption_styles_to_avoid": ctx.get("recent_styles", [])[-3:],
         "recent_hooks_to_avoid": ctx.get("recent_hooks", [])[-10:],
     }
@@ -302,7 +307,7 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
               "why": str(z.get("why", ""))} for z in d.get("zooms") or [] if str(z.get("why", "")).strip()]
     return {
         "keep_start": keep[0]["from"], "keep_end": keep[-1]["to"], "_segments": keep,
-        "layout": d.get("layout"), "game_x": d.get("game_x", 0.5),
+        "layout": d.get("layout"), "game_x": d.get("game_x", 0.5), "_focus": d.get("focus") or [],
         "webcam_box": {"present": False, "x": 0, "y": 0, "w": 0, "h": 0},
         "hook_text": str(hook.get("text") or "").upper(), "hook_seconds": 2.5,
         "caption_style": d.get("caption_style"), "emphasis_words": d.get("emphasis_words") or [],

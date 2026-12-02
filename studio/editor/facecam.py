@@ -246,6 +246,55 @@ def find_overlay(frames: list[np.ndarray], face: tuple[float, float, float, floa
     return [round(left / W, 4), round(top / H, 4), round(w / W, 4), round(h / H, 4)]
 
 
+def find_corner_cam(frames: list[np.ndarray]) -> list[float] | None:
+    """A webcam box tucked into a corner of the frame, over a page that hardly moves (so the
+    motion check in find_overlay can't confirm it). Both inner borders must be unbroken AND stop
+    at the box's corner: doors and shelves inside a full-screen camera don't do that."""
+    if len(frames) < 6:
+        return None
+    vmap, hmap = persistent_edges(frames)
+    H, W = vmap.shape
+    best, best_score = None, 0.0
+    for right in (False, True):
+        for bottom in (False, True):
+            v, h = (vmap[:, ::-1] if right else vmap), (hmap[:, ::-1] if right else hmap)
+            v, h = (v[::-1] if bottom else v), (h[::-1] if bottom else h)
+            von, hon = v >= 12, h >= 12
+            von = von | np.roll(von, 1, 1) | np.roll(von, -1, 1)
+            hon = hon | np.roll(hon, 1, 0) | np.roll(hon, -1, 0)
+            for w in range(int(W * 0.15), int(W * 0.45)):
+                for bh in range(int(w / 1.95), int(w / 1.25)):
+                    if bh >= H * 0.6:
+                        continue
+                    a, b = von[:bh - 3, w].mean(), hon[bh, :w - 3].mean()
+                    if a < 0.95 or b < 0.95:
+                        continue
+                    past = max(von[bh + 6:bh + 6 + bh // 2, w].mean(), hon[bh, w + 6:w + 6 + w // 2].mean())
+                    score = a + b - past
+                    if past < 0.6 and score > best_score:
+                        best_score = score
+                        best = [(W - w if right else 0) / W, (H - bh if bottom else 0) / H, w / W, bh / H]
+    return [round(n, 4) for n in best] if best else None
+
+
+def corner_result(frames: list[np.ndarray], per_frame: list) -> FacecamResult | None:
+    cam = find_corner_cam(frames)
+    if not cam:
+        return None
+    x, y, w, h = cam
+    # someone's face must show up in there: an on-screen goals list or a window has borders too
+    seen = sum(1 for boxes in per_frame if any(x <= (bx + bw / 2) / SAMPLE_W <= x + w and y <= (by + bh / 2) / SAMPLE_H <= y + h
+                                               for bx, by, bw, bh in boxes))
+    if seen < 2:
+        return None
+    # the line is found give or take a few pixels: pull the inner borders in so no page shows at the edge
+    w, h, pad = w - 0.006, h - 0.01, (0.006 if x > 0 else 0, 0.01 if y > 0 else 0)
+    x, y = x + pad[0], y + pad[1]
+    cam = [round(n, 4) for n in (x, y, w, h)]
+    return FacecamResult("webcam", cam=cam, face=[round(x + w * .35, 4), round(y + h * .2, 4), round(w * .3, 4), round(h * .4, 4)],
+                         confidence=1.0, frames=len(frames), notes=["corner webcam found"], overlay=True)
+
+
 def detect(path, frames: list[np.ndarray] | None = None) -> FacecamResult:
     frames = frames if frames is not None else sample_frames(path, 16)
     if not frames:
@@ -259,6 +308,9 @@ def detect(path, frames: list[np.ndarray] | None = None) -> FacecamResult:
     candidates = [(g, _share(per_frame, g)) for g in _groups(per_frame)[:6]]
     candidates = [(g, s) for g, s in candidates if s >= 0.3]
     if not candidates or candidates[0][1] < 0.4 and all(s < 0.4 for _, s in candidates):
+        corner = corner_result(frames, per_frame)
+        if corner:
+            return corner
         best = max((s for _, s in candidates), default=0.0)
         return FacecamResult("none", confidence=round(best, 2), frames=len(frames), notes=["no face in a steady position"])
 
@@ -280,6 +332,9 @@ def detect(path, frames: list[np.ndarray] | None = None) -> FacecamResult:
             bx, by, bw, bh = box
             return FacecamResult("webcam", cam=overlay, face=[round(bx / SAMPLE_W, 4), round(by / SAMPLE_H, 4), round(bw / SAMPLE_W, 4), round(bh / SAMPLE_H, 4)],
                                  confidence=round(s, 2), frames=len(frames), notes=["overlay border found"], overlay=True)
+    corner = corner_result(frames, per_frame)
+    if corner:
+        return corner
     guess = expand_to_cam(first_box)
     if first_share < 0.4 or guess[2] < MIN_GUESS_W:
         # a tiny guessed box blown up to half the screen is blurry game footage, not a facecam
