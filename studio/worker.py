@@ -137,7 +137,10 @@ class Worker:
                 self._run_job(self.jobs.pop(0))
                 continue
             clip = self.store.next_queued()
-            if clip and time.time() < self.director_wait_until and s.get("director") == "gemini":
+            waiting = time.time() < self.director_wait_until and s.get("director") == "gemini"
+            if clip and waiting:         # clips whose edit is already decided don't need the director: do those now
+                clip = next((c for c in self.store.clips() if c["status"] == "queued" and c["lock_plan"] and c["plan"]), clip)
+            if clip and waiting and not (clip["lock_plan"] and clip["plan"]):
                 self.status = "waiting for Gemini (busy or out of today's free quota) until " \
                               + time.strftime("%H:%M", time.localtime(self.director_wait_until))
                 self._wake.wait(timeout=min(30, max(1, self.director_wait_until - time.time())))
