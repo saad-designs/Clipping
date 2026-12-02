@@ -322,7 +322,10 @@ def validate(raw: dict, ctx: dict) -> dict:
         "why": str(raw.get("why") or ""), "quality": q,
         "skip": bool(raw.get("skip")), "skip_reason": str(raw.get("skip_reason") or ""),
         "source": raw.get("_source", "ai"), "usage": raw.get("_usage"), "kind": raw.get("_kind"),
-        "segments": segments, "focus": focus, "speech": [s for s in raw.get("_speech") or [] if isinstance(s, dict)],
+        "segments": segments, "focus": focus,
+        # where the captions were moved to survives a re-edit in the same layout
+        "caption_at": (ctx.get("previous_plan") or {}).get("caption_at")
+        if (ctx.get("previous_plan") or {}).get("layout") == layout else None, "speech": [s for s in raw.get("_speech") or [] if isinstance(s, dict)],
         "watched": raw.get("_watched") or None, "story": raw.get("_story") or None,
         "hook_why": raw.get("_hook_why") or "", "layout_why": raw.get("_layout_why") or "",
     }

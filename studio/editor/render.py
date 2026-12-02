@@ -245,7 +245,9 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
         style = dict(caption_style or {})
         ass = captions.build_ass(timeline.words(words or []), 0.0, dur, style, preset=plan.get("caption_style"),
                                  emphasis=plan.get("emphasis_words", []), hook=plan.get("hook"),
-                                 caption_y=spots["caption_y"], hook_y=spots["hook_y"],
+                                 # a plan can move the captions (share of the height), e.g. off text being read
+                                 caption_y=int(H * float(plan["caption_at"])) if plan.get("caption_at") else spots["caption_y"],
+                                 hook_y=spots["hook_y"],
                                  font=campaign.get("font_name"))
         (tmp / "captions.ass").write_text(ass, encoding="utf-8")
         fonts = tmp / "fonts"

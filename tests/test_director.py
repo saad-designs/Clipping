@@ -53,6 +53,12 @@ class ValidateTests(unittest.TestCase):
         p = director.validate(raw(post_caption="gabby really said that"), ctx(**need))
         self.assertEqual(p["post"]["caption"], "gabby really said that")      # already named: left alone
 
+    def test_moved_captions_survive_a_re_edit(self):
+        layout = director.validate(raw(), ctx())["layout"]
+        p = director.validate(raw(), ctx(previous_plan={"layout": layout, "caption_at": 0.52}))
+        self.assertEqual(p["caption_at"], 0.52)
+        self.assertIsNone(director.validate(raw(), ctx(previous_plan={"layout": "other", "caption_at": 0.52}))["caption_at"])
+
     def test_min_length_enforced(self):
         p = director.validate(raw(keep_start=20, keep_end=24), ctx())
         self.assertGreaterEqual(p["keep"][1] - p["keep"][0], 15)
