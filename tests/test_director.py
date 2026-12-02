@@ -48,6 +48,8 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(p["post"]["caption"], "Gabby: this putt was not real")
         self.assertNotIn("Gabby", p["post"]["hashtags"])
         self.assertIn("#gabbygolfgirl", p["post"]["hashtags"])
+        p = director.validate(raw(post_caption="what a prank #gabbygolfgirl"), ctx(**need))
+        self.assertEqual(p["post"]["caption"], "Gabby: what a prank #gabbygolfgirl")   # the hashtag isn't her name
         p = director.validate(raw(post_caption="gabby really said that"), ctx(**need))
         self.assertEqual(p["post"]["caption"], "gabby really said that")      # already named: left alone
 

@@ -302,7 +302,8 @@ def validate(raw: dict, ctx: dict) -> dict:
         if req.startswith(("#", "@")):
             if req not in tags and req not in caption:
                 tags.append(req)
-        elif req.lower() not in caption.lower():  # a plain word (a name): it goes in the caption text itself
+        # a plain word (a name) goes in the caption text itself; "#gabbygolfgirl" doesn't count as saying "Gabby"
+        elif not re.search(rf"\b{re.escape(req)}\b", re.sub(r"[#@]\w+", " ", caption), re.I):
             caption = f"{req}: {caption}" if caption else req
     q = int(min(max(_num(raw.get("quality"), 5), 1), 10))
     return {
