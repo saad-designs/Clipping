@@ -18,7 +18,7 @@ from studio import director, gemini_director
 from studio.client import Client, ServerError
 from studio.editor import facecam as facecam_mod
 from studio.editor import render as render_mod
-from studio.editor import transcribe
+from studio.editor import livecam, transcribe
 from studio.editor.pipeline import probe
 from studio.store import Store
 from watcher import audio
@@ -284,6 +284,12 @@ class Worker:
                 self.store.update_clip(cid, status="rejected", plan=plan,
                                        error=f"Director skipped it: {plan.get('skip_reason') or 'not worth posting'}")
                 log.info("clip #%s skipped by the director: %s", cid, plan.get("skip_reason"))
+                return
+            if not clip["notes"] and not clip["lock_plan"] \
+                    and livecam.is_frozen(src, plan.get("segments") or [plan["keep"]], plan.get("facecam") or fc):
+                self.store.update_clip(cid, status="rejected", plan=plan,
+                                       error="Skipped: the camera is frozen while the voice goes on")
+                log.info("clip #%s skipped: frozen camera", cid)
                 return
             word_objs = director.streamer_words(word_objs, plan)
             self.status = f"#{cid}: rendering"

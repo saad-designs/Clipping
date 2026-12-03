@@ -219,7 +219,10 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
                                 focus=focus_expr(plan.get("focus"), timeline))
     if len(segments) > 1:      # jump cuts: keep only the chosen parts of the trimmed input
         sel = "+".join(f"between(t,{a - start:.3f},{b - start:.3f})" for a, b in segments)
-        graph = f"[0:v]select='{sel}',setpts=N/FRAME_RATE/TB[vsel];" + graph.replace("[0:v]", "[vsel]", 1)
+        # fps first: streams drop frames (a "60 fps" Twitch stream can really be 52), and numbering those
+        # frames as if they were evenly spaced plays the picture faster than the sound
+        graph = (f"[0:v]fps={fps}:start_time=0,select='{sel}',setpts=N/{fps}/TB[vsel];"
+                 + graph.replace("[0:v]", "[vsel]", 1))
     chain = "[lay]"
     zx = zoom_expr(by_target["full"])
     if zx:

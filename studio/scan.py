@@ -55,7 +55,7 @@ What makes a moment worth clipping (from strongest):
 - a short self-contained story: setup -> payoff -> reaction, understandable without context
 NOT worth clipping: ordinary gameplay, driving around, menus, loading, cutscenes the streamer watches quietly, mumbling, reading chat with no punchline, moments that need context to be funny.
 
-Be strict. Most minutes of a stream have nothing. It's fine to return no moments. Only list a moment you'd stake your channel on; score honestly (5 = okay, 7 = good, 9+ = rare). Times are seconds from the start of the video you're given. A good Short moment is usually 15-60 seconds from setup to landed reaction. Write every time as MM:SS from the start of this video (e.g. "07:42"), never as minutes with a decimal point. Follow the campaign brief (it says what content counts)."""
+Be strict. Most minutes of a stream have nothing. It's fine to return no moments. Only list a moment you'd stake your channel on; score honestly (5 = okay, 7 = good, 9+ = rare). Times are seconds from the start of the video you're given. A good Short moment is usually 15-60 seconds from setup to landed reaction. Write every time as MM:SS from the start of this video (e.g. "07:42"), never as minutes with a decimal point. Follow the campaign brief (it says what content counts). Leave out moments where the streamer's camera is frozen, off, or clearly out of sync with their voice."""
 
 
 def low_url(page_url: str) -> str:
