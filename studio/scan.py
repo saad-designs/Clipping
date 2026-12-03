@@ -26,7 +26,7 @@ log = logging.getLogger("scan")
 CHUNK = 1200.0       # seconds of stream per request (~8 MB at the tiny size: under the 20 MB inline limit)
 MIN_SCORE = 6        # the scout's score a moment needs before we download it in full quality
 OVERLAP = 45.0       # pieces overlap so a moment on the boundary isn't cut in half
-LOW_FORMAT = "160p/worst[height>=140]/worst"
+LOW_FORMAT = "160p/worst[height>=140][vcodec!=none]/worst[vcodec!=none]"
 
 SCAN_SCHEMA = {
     "type": "object",

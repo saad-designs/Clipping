@@ -105,11 +105,22 @@ def has_video(path: Path) -> bool:
     return bool(r.stdout.strip())
 
 
-def media_url(page_url: str, fmt: str = "best[height<=1080][vcodec!=none]/best[vcodec!=none]/best") -> str:
+def media_url(page_url: str, fmt: str = "best[height<=1080][vcodec!=none]/best[vcodec!=none]") -> str:
     import yt_dlp
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "format": fmt}) as y:
-        info = y.extract_info(page_url, download=False)
+        try:
+            info = y.extract_info(page_url, download=False)
+        except yt_dlp.utils.DownloadError as e:
+            if "Requested format is not available" in str(e):
+                raise NoPicture(f"{page_url} only has sound") from None
+            raise
+    if info.get("vcodec") == "none":
+        raise NoPicture(f"{page_url} only has sound")
     return info["url"]
+
+
+class NoPicture(RuntimeError):
+    """Twitch sometimes offers only the sound of a stream to people who aren't signed in."""
 
 
 def top_chat(chat: list, at: float) -> list:
@@ -382,6 +393,13 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
                         continue
                     on_status(f"finding the best moments in {key}: {v['title'][:50]}")
                     s = store.settings()
+                    if ch["platform"] == "twitch":       # before spending Gemini requests on it
+                        try:
+                            media_url(v["url"])
+                        except NoPicture as e:
+                            log.warning("skipping a stream: %s", e)
+                            result["errors"].append(f"{key}: skipped '{v['title'][:40]}', it only has sound")
+                            continue
                     if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick", "youtube"):
                         moments, chat = scout_moments(store, s["gemini_api_key"], ch, camp, v, clips, top, allowed, on_status)
                     else:
