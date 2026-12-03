@@ -7,12 +7,14 @@ An optional campaign intro/outro is joined in a second pass.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 from studio.editor import captions, encode
+from studio.editor.shots import SPOTS
 
 log = logging.getLogger("render")
 
@@ -39,6 +41,14 @@ class Timeline:
             acc += b - a
         return None
 
+    def source(self, t: float) -> float:
+        """Edited-video time back to source-clip time."""
+        for a, b in self.segments:
+            if t <= b - a:
+                return a + max(t, 0.0)
+            t -= b - a
+        return self.segments[-1][1]
+
     def words(self, words):
         """Words in output time; words that fall in a cut are dropped."""
         from studio.editor.transcribe import Word
@@ -57,7 +67,6 @@ class Timeline:
 def stream_gain(src: Path, start: float, dur: float) -> float:
     """dB to bring this part of the stream to -14 LUFS. Capped so near-silent clips aren't blown up into hiss."""
     import json
-    import re
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(src),
                         "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"], capture_output=True, text=True)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr)
@@ -132,7 +141,7 @@ def _zoomed(label_in: str, label_out: str, w: int, h: int, zx: str | None) -> st
 
 def layout_graph(layout: str, facecam: dict | None, game_x: float = 0.5, blur_zoom: float = 1.25,
                  cam_zoom: str | None = None, game_zoom: str | None = None,
-                 focus: str = "0.5") -> tuple[str, dict]:
+                 focus: str = "0.5", box: list | None = None) -> tuple[str, dict]:
     """Filter graph from [0:v] to [lay] (1080x1920). Also returns where text fits best.
     cam_zoom / game_zoom: punch-ins on just the webcam panel or just the gameplay panel (split layout)."""
     gx = min(max(game_x, 0.0), 1.0)
@@ -167,6 +176,25 @@ def layout_graph(layout: str, facecam: dict | None, game_x: float = 0.5, blur_zo
              f"[fg]scale=-2:{fh},crop={W}:{fh}:'min(max(iw*({focus})-{W // 2},0),iw-{W})':0[fgs];"
              f"[bgb][fgs]overlay=0:{top}[lay]")
         return g, {"hook_y": top - 70, "caption_y": top + int(fh * 0.86)}
+    if layout == "fill":        # full-screen portrait crop that follows the person
+        g = f"[0:v]scale=-2:{H},crop={W}:{H}:'min(max(iw*({focus})-{W // 2},0),iw-{W})':0[lay]"
+        return g, {"hook_y": int(H * 0.15), "caption_y": int(H * 0.72)}
+    if layout == "pip" and facecam and facecam.get("cam"):      # the screen fills the frame, small webcam near the top
+        _, _, cw, ch = facecam["cam"]
+        pw = _even(W * 0.44)
+        ph = min(_even(pw * (ch * 9) / (cw * 16)), 420)
+        gx = avoid_cam(gx, facecam["cam"], W / (H * 16 / 9))
+        g = (f"[0:v]split=2[a][b];[a]{_rect(facecam['cam'])},scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph}[cam];"
+             f"[b]scale=-2:{H},crop={W}:{H}:(iw-{W})*{gx:.3f}:0[game];[game][cam]overlay=48:150[lay]")
+        return g, {"hook_y": 150 + ph + 90, "caption_y": int(H * 0.72)}
+    if layout == "detail" and box:      # one part of the screen, as big as it fits, over a blurred copy
+        bw, bh = W, 1300
+        g = (f"[0:v]split=2[bg][fg];"
+             f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:3,eq=brightness=-0.12[bgb];"
+             f"[fg]{_rect(box)},scale={bw}:{bh}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos[fgs];"
+             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[lay]")
+        shown = min(bh, bw * (box[3] * 9) / (box[2] * 16))
+        return g, {"hook_y": int(H * 0.12), "caption_y": int(min(H * 0.80, (H + shown) / 2 + 130))}
     if layout == "face_crop":
         fx = gx
         if facecam and facecam.get("face"):
@@ -198,6 +226,62 @@ def zoom_expr(zooms: list[dict]) -> str | None:
     return "1+" + "+".join(terms) if terms else None
 
 
+def output_shots(plan: dict, segments: list) -> list[dict]:
+    """The plan's shots (or one per plan for plans without shots), with their start/end in the edited video."""
+    t = Timeline(segments)
+    shots = plan.get("shots")
+    if not shots:
+        return [{"layout": plan["layout"], "x": plan.get("game_x", 0.5), "out": (0.0, t.total), "src": segments[0][0], "whole": True}]
+    out, acc = [], 0.0
+    for s in shots:
+        n = s["to"] - s["from"]
+        out.append({**s, "out": (acc, acc + n), "src": s["from"]})
+        acc += n
+    out[-1]["out"] = (out[-1]["out"][0], t.total)
+    return out
+
+
+def shots_graph(shots: list[dict], plan: dict, facecam: dict | None, timeline: Timeline, zooms: list[dict],
+                fps: int) -> tuple[str, list[dict], list[dict]]:
+    """[src] -> [lay]. Each shot gets its own layout and they're joined frame-exactly.
+    Returns (graph, text spots per shot, zooms for the whole picture)."""
+    parts, spots, full = [], [], []
+    many = len(shots) > 1
+    if many:
+        parts.append(f"[src]split={len(shots)}" + "".join(f"[in{i}]" for i in range(len(shots))))
+    for i, s in enumerate(shots):
+        o0, o1 = s["out"]
+        split = s["layout"] == "facecam_split" and facecam and facecam.get("cam")
+        cam_z, game_z = [], []
+        for z in zooms:
+            if o0 <= z["at"] < o1 or (i == len(shots) - 1 and z["at"] >= o1):
+                at = {"at": z["at"] - o0, "strength": z["strength"]}
+                if split and z.get("target") == "face":
+                    cam_z.append(at)
+                elif split and z.get("target") == "game":
+                    game_z.append(at)
+                else:
+                    full.append(z)
+        focus = focus_expr(plan.get("focus"), timeline if s.get("whole") else Timeline([[s["from"], s["to"]]]))
+        g, spot = layout_graph(s["layout"], facecam, s.get("x", 0.5), cam_zoom=zoom_expr(cam_z), game_zoom=zoom_expr(game_z),
+                               focus=focus, box=s.get("box"))
+        g = g.replace("[0:v]", f"[in{i}]" if many else "[src]", 1)
+        if many:
+            f0, f1 = round(o0 * fps), round(o1 * fps)
+            cut = f"trim=start_frame={f0}" + (f":end_frame={f1}" if i < len(shots) - 1 else "")
+            g = g.replace(f"[in{i}]", f"[in{i}]{cut},setpts=PTS-STARTPTS,", 1)
+            # the same label names in every shot: number them
+            g = re.sub(r"\[([a-z]\w*)\]", lambda m: m.group(0) if m.group(1) == f"in{i}" else f"[{m.group(1)}_{i}]", g)
+            g += f";[lay_{i}]setsar=1,format=yuv420p[s{i}]"
+        parts.append(g)
+        if s.get("captions"):
+            spot = {**spot, "caption_y": int(H * SPOTS[s["captions"]])}
+        spots.append(spot)
+    if many:
+        parts.append("".join(f"[s{i}]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0[lay]")
+    return ";".join(parts), spots, full
+
+
 def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words=None, facecam: dict | None = None,
            caption_style: dict | None = None, encoder: str = "auto", fps: int = 30) -> Path:
     """Render `src` according to a validated plan (see studio.director.validate)."""
@@ -206,25 +290,20 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
     start, end = segments[0][0], segments[-1][1]
     timeline = Timeline(segments)
     dur = timeline.total
-    split = plan["layout"] == "facecam_split" and facecam and facecam.get("cam")
-    by_target: dict[str, list] = {"face": [], "game": [], "full": []}
-    for z in plan.get("zooms", []):
-        at = timeline.out(z["at"])
-        if at is None:
-            continue
-        tgt = z.get("target") if split and z.get("target") in ("face", "game") else "full"
-        by_target[tgt].append({"at": at, "strength": z.get("strength", 0.15)})
-    graph, spots = layout_graph(plan["layout"], facecam, plan.get("game_x", 0.5),
-                                cam_zoom=zoom_expr(by_target["face"]), game_zoom=zoom_expr(by_target["game"]),
-                                focus=focus_expr(plan.get("focus"), timeline))
-    if len(segments) > 1:      # jump cuts: keep only the chosen parts of the trimmed input
-        sel = "+".join(f"between(t,{a - start:.3f},{b - start:.3f})" for a, b in segments)
+    shots = output_shots(plan, segments)
+    zooms = [{**z, "at": timeline.out(z["at"])} for z in plan.get("zooms", []) if timeline.out(z["at"]) is not None]
+    zooms = [{"at": z["at"], "strength": z.get("strength", 0.15), "target": z.get("target")} for z in zooms]
+    graph, spots, full_zooms = shots_graph(shots, plan, facecam, timeline, zooms, fps)
+    if len(segments) > 1 or len(shots) > 1:
+        # jump cuts: keep only the chosen parts of the trimmed input.
         # fps first: streams drop frames (a "60 fps" Twitch stream can really be 52), and numbering those
         # frames as if they were evenly spaced plays the picture faster than the sound
-        graph = (f"[0:v]fps={fps}:start_time=0,select='{sel}',setpts=N/{fps}/TB[vsel];"
-                 + graph.replace("[0:v]", "[vsel]", 1))
+        sel = "+".join(f"between(t,{a - start:.3f},{b - start:.3f})" for a, b in segments)
+        graph = f"[0:v]fps={fps}:start_time=0,select='{sel}',setpts=N/{fps}/TB[src];" + graph
+    else:
+        graph = graph.replace("[src]", "[0:v]", 1)
     chain = "[lay]"
-    zx = zoom_expr(by_target["full"])
+    zx = zoom_expr(full_zooms)
     if zx:
         graph += (f";{chain}scale=w='trunc({W}*({zx})/2)*2':h='trunc({H}*({zx})/2)*2':eval=frame,"
                   f"crop={W}:{H}[zm]")
@@ -258,12 +337,22 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         style = dict(caption_style or {})
+        def caption_y(t: float) -> int:
+            # a plan can move the captions (share of the height), e.g. off text being read
+            if plan.get("caption_at"):
+                return int(H * float(plan["caption_at"]))
+            k = next((i for i, sh in enumerate(shots) if t < sh["out"][1]), len(shots) - 1)
+            return spots[k]["caption_y"]
+
+        notes = []
+        for n in plan.get("on_screen_text") or []:
+            at = timeline.out(float(n["from"]))
+            if at is not None:
+                notes.append({**n, "start": at, "end": min(dur, at + float(n["to"]) - float(n["from"]))})
         ass = captions.build_ass(timeline.words(words or []), 0.0, dur, style, preset=plan.get("caption_style"),
                                  emphasis=plan.get("emphasis_words", []), hook=plan.get("hook"),
-                                 # a plan can move the captions (share of the height), e.g. off text being read
-                                 caption_y=int(H * float(plan["caption_at"])) if plan.get("caption_at") else spots["caption_y"],
-                                 hook_y=spots["hook_y"],
-                                 font=campaign.get("font_name"))
+                                 caption_y=caption_y, hook_y=spots[0]["hook_y"],
+                                 font=campaign.get("font_name"), notes=notes)
         (tmp / "captions.ass").write_text(ass, encoding="utf-8")
         fonts = tmp / "fonts"
         shutil.copytree(captions.FONTS_DIR, fonts)

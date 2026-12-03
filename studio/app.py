@@ -554,8 +554,8 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
             plan["hook"] = {**(plan.get("hook") or {"seconds": 2.5}), "text": body.hook_text.strip()} if body.hook_text.strip() else None
         if body.caption_style:
             plan["caption_style"] = body.caption_style
-        if body.layout:
-            plan["layout"] = body.layout
+        if body.layout and body.layout != plan.get("layout"):     # one layout for the whole clip, instead of the director's shots
+            plan.update(layout=body.layout, shots=[])
         post = dict(plan.get("post") or {})
         if body.post_title is not None:
             post["title"] = body.post_title

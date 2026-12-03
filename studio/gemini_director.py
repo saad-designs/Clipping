@@ -26,6 +26,7 @@ import urllib.request
 from pathlib import Path
 
 from studio.editor.captions import PRESETS
+from studio.editor.shots import SPOTS, TO_LAYOUT, VIEWS
 
 log = logging.getLogger("gemini")
 
@@ -34,7 +35,7 @@ API_REVISION = "2026-05-20"
 # Best first. Free tier: each model has its own daily request limit (20/day for the top ones),
 # so the chain is also how a busy day gets more requests in.
 MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-LAYOUTS = ["facecam_split", "follow", "cam_only", "blur_fit", "game_only"]
+EDIT_TYPES = ["reaction", "story", "conversation", "punchline", "gameplay", "stunt_or_fail", "reveal", "wholesome", "rant", "other"]
 _exhausted: dict[str, float] = {}      # model -> time it ran out of free quota (skip it for a while)
 _busy: dict[str, float] = {}           # model -> time it was still overloaded after retries
 
@@ -76,8 +77,8 @@ def _available_at(model: str) -> float:
 
 SCHEMA = {
     "type": "object",
-    "required": ["watched", "speech", "verdict", "story", "keep", "layout", "layout_why", "zooms", "hook",
-                 "caption_style", "emphasis_words", "post_caption", "game_x", "focus"],
+    "required": ["watched", "speech", "verdict", "story", "edit_type", "edit_plan", "keep", "shots", "zooms", "hook",
+                 "caption_style", "caption_why", "caption_fixes", "emphasis_words", "on_screen_text", "post_caption", "focus"],
     "properties": {
         "watched": {
             "type": "object", "required": ["summary", "timeline"],
@@ -92,7 +93,8 @@ SCHEMA = {
         "speech": {"type": "array", "description": "who is talking, in time ranges",
                    "items": {"type": "object", "required": ["from", "to", "who"],
                              "properties": {"from": {"type": "number"}, "to": {"type": "number"},
-                                            "who": {"type": "string", "enum": ["streamer", "game", "other"]}}}},
+                                            "who": {"type": "string", "enum": ["streamer", "guest", "game", "other"],
+                                                    "description": "guest = a real person in the room or call who is part of the moment (gets captions too); game = game/video dialogue; other = background noise"}}}},
         "verdict": {"type": "object", "required": ["post", "score", "reason"],
                     "properties": {"post": {"type": "boolean"},
                                    "score": {"type": "integer", "description": "1-10, honest: would a stranger watch this to the end?"},
@@ -104,10 +106,18 @@ SCHEMA = {
         "keep": {"type": "array", "description": "the parts of the source to keep, in order; gaps between them become jump cuts",
                  "items": {"type": "object", "required": ["from", "to", "why"],
                            "properties": {"from": {"type": "number"}, "to": {"type": "number"}, "why": {"type": "string"}}}},
-        "layout": {"type": "string", "enum": LAYOUTS},
-        "layout_why": {"type": "string"},
-        "game_x": {"type": "number", "description": "0..1 horizontal focus for the gameplay crop (0.5 = centre)"},
-        "focus": {"type": "array", "description": "layouts follow and cam_only only ([] otherwise): where the STREAMER's face is, one point every 2 seconds and at every quick move",
+        "edit_type": {"type": "string", "enum": EDIT_TYPES},
+        "edit_plan": {"type": "string", "description": "your brief to the editor, 2-4 sentences: what makes this clip work, what the viewer must see at each step, and how the edit serves it"},
+        "shots": {"type": "array", "description": "what the viewer sees, covering every kept second in order. One shot is fine; change view only when the thing worth looking at changes",
+                  "items": {"type": "object", "required": ["from", "to", "view", "x", "why"],
+                            "properties": {"from": {"type": "number"}, "to": {"type": "number"},
+                                           "view": {"type": "string", "enum": VIEWS},
+                                           "x": {"type": "number", "description": "0..1 of the frame width: centre of what must be seen (the person, or the action on screen)"},
+                                           "box": {"type": "object", "description": "view detail only: the part of the frame to show, as fractions 0..1",
+                                                   "properties": {k: {"type": "number"} for k in "xywh"}},
+                                           "captions": {"type": "string", "enum": ["auto", *SPOTS], "description": "move captions off a face, text or the action; auto = the view's normal place"},
+                                           "why": {"type": "string"}}}},
+        "focus": {"type": "array", "description": "for shots that follow a person (person, person_full, cam_only; [] otherwise): where the face of the person to follow really is, one point every 2 seconds and at every quick move. Measure it; don't repeat one number",
                   "items": {"type": "object", "required": ["t", "x"],
                             "properties": {"t": {"type": "number"},
                                            "x": {"type": "number", "description": "0 = left edge of the frame, 1 = right edge"}}}},
@@ -120,25 +130,86 @@ SCHEMA = {
         "hook": {"type": "object", "required": ["text", "why"],
                  "properties": {"text": {"type": "string", "description": "2-7 words, or '' for none"}, "why": {"type": "string"}}},
         "caption_style": {"type": "string", "enum": list(PRESETS)},
+        "caption_why": {"type": "string"},
+        "caption_fixes": {"type": "array", "description": "words the transcript got wrong (names, slang, misheard words) that you clearly heard",
+                          "items": {"type": "object", "required": ["at", "heard", "correct"],
+                                    "properties": {"at": {"type": "number"}, "heard": {"type": "string", "description": "exactly as in the transcript"},
+                                                   "correct": {"type": "string"}}}},
         "emphasis_words": {"type": "array", "items": {"type": "string"}},
+        "on_screen_text": {"type": "array", "description": "0-2 short labels, only for something a stranger needs and nobody says (who someone is, what they're looking at). Usually []",
+                           "items": {"type": "object", "required": ["from", "to", "text", "spot"],
+                                     "properties": {"from": {"type": "number"}, "to": {"type": "number"}, "text": {"type": "string"},
+                                                    "spot": {"type": "string", "enum": list(SPOTS)}}}},
         "post_caption": {"type": "string"},
     },
 }
 
-SYSTEM = """You are the director of a short-form clipping channel. You WATCH and LISTEN to a ~1 minute piece of a livestream and decide how it becomes a vertical Reel/Short that strangers watch to the end. The campaign brief is a hard rule.
+SYSTEM = """You are the editing manager of a short-form clipping channel. An editor and a machine do exactly what you write down, so you decide everything: what the clip is, what the viewer looks at every second, the cuts, the words on screen. You WATCH and LISTEN to a ~1 minute piece of a stream or video and turn it into a vertical Reel/Short that strangers watch to the end. The campaign brief is a hard rule; the lessons from the user's reviews come right after it.
 
-How you work:
-1. Watch first. Write down what happens on screen and what the streamer does (face, voice). Notice cutscenes, menus, loading screens and game characters talking: game dialogue is NOT the streamer.
-2. Judge honestly. A clip is worth posting when something happens AND the streamer reacts or says something worth hearing. A cutscene the streamer just watches silently, a menu, or nothing happening = post: false. A camera that is frozen, off for most of the clip, or whose lips clearly don't match the voice = post: false too (say which). Don't inflate scores: 5 is average, 8+ is genuinely good.
-3. Find the story: setup (what makes us care), payoff (the thing that happens), reaction (the streamer's response). Most clips should end shortly after the reaction lands.
-4. Direct the edit. Every move needs a reason you saw or heard:
-   - keep: ONE complete moment, whole. Start at the beginning of the sentence or action that sets it up (no warm-up before it). End right after the reaction has fully landed, and BEFORE the next part of the video begins (a new task, "All right…", "Okay, now…", "Next…", a scene change). Never start or end in the middle of a sentence or an action: use the SPEECH PAUSES list as your cut points. Cut out dead air (nobody talking, nothing happening, more than ~1.5 s) as jump cuts, never through a sentence and never through the build-up to the payoff. Total length must respect the campaign's min/max seconds: if the moment is too long, trim the start of the setup or the dead air, NEVER the payoff or the reaction. If the whole moment can't fit, it's not a good clip: set post=false and say why.
-   - zooms: only when they show something better. target "face" when the streamer's reaction is the point (punch in as it happens); target "game" when a small detail on screen matters. 0 zooms is fine. Never zoom just to add motion.
-   - hook: a short line that makes someone stay, describing what really happens (no lies, no clickbait the clip doesn't pay off). Sound like a person, not a template. Use the streamer's pronoun given. No emoji in the hook. Must not mock or show the streamer in a negative light.
-   - layout: facecam_split when there's a webcam and the reaction matters; follow when the camera itself fills the screen (IRL, just chatting, no small webcam box over a game or page): also fill in focus, tracking the streamer and not the other people; when a webcam box sits over a page or post they read and react to, use facecam_split; cam_only (just the webcam box, no game or page; fill in focus, in whole-frame x) when the screen shows nothing that matters, or when the user asks for only the camera; game_only when the webcam doesn't add anything; blur_fit when the wide frame must stay.
-   - caption_style: pick one that fits the mood; avoid the recently used ones listed.
+There is no house template. Two clips may look nothing alike, or the same: only the footage decides. A webcam on screen is NOT a reason to show it. Ask at each moment: "what would a viewer be annoyed not to see?" and show that, as big as possible.
+
+Work in this order.
+
+1. WATCH. The scout note is a guess made from a tiny blurry copy and is often wrong about what happens: never repeat it unless you see or hear it yourself. Write the timeline: what happens on screen, what people do with face, hands and voice, where in the frame it is. Notice who is talking (streamer, a guest in the room, the game). Notice cutscenes, menus, loading.
+
+2. JUDGE. Post only if something happens and a stranger would get it and care. Nothing happens, silent cutscene, menu, needs context that isn't in the clip, promised payoff that isn't in the clip, camera frozen / off / lips clearly not matching the voice = post: false, with the reason. Scores are honest: 5 average, 8+ genuinely good.
+
+3. DIAGNOSE (edit_type + edit_plan). Say what kind of clip this is and what that asks for:
+   - reaction: show the cause first, then the face. If they happen at once, show both.
+   - story / rant: the face and voice carry it; calm framing, few cuts, readable captions. If they read a post or message aloud, the viewer must see that text (detail or split), then the face for the opinion.
+   - conversation: keep whoever is talking or reacting in view. Two people who both matter = a view that holds both.
+   - punchline: short setup, nothing after the laugh.
+   - gameplay: the play is the star: screen, full height. The webcam only if the reaction adds something, and then only at that moment.
+   - stunt_or_fail / reveal: the physical action must be visible in full (hands, object, whole body). Never crop out the thing the clip is about.
+   - wholesome: let it breathe; few effects.
+
+4. CUT (keep). ONE complete moment. Start at the beginning of the sentence or action that sets it up (no warm-up before it). End right after the reaction has landed, BEFORE the next part begins ("All right…", "Okay, now…", a new task). Never start or end mid-sentence or mid-action: use the SPEECH PAUSES list. Cut dead air (nobody talking, nothing happening, over ~1.5 s) and repeats as jump cuts, never through a sentence, never through the build-up to the payoff. Stay within the campaign's min/max seconds: too long = trim the setup or dead air, NEVER the payoff or reaction. If the whole moment can't fit, post: false.
+
+5. SHOOT (shots). Cover every kept second. Views:
+   - wide: the whole frame with blurred bars. For two people, big movement, or anything spread across the frame.
+   - person: a 4:5 window that follows one person. For a full-screen camera (just chatting, IRL).
+   - person_full: full-height portrait crop following one person. Strongest for a face and voice; only with a full-screen camera and one person who matters.
+   - screen: the game or page fills the frame, no webcam. x = where the action is.
+   - split: webcam on top, screen below. Only while BOTH matter at the same time.
+   - screen_pip: the screen fills the frame with the webcam small near the top. The screen matters most, the face a little.
+   - cam_only: just the webcam box, big. The face matters, the screen doesn't.
+   - detail: one part of the frame blown up (a chat message, a post, a score, an object): give box.
+   split, screen_pip and cam_only need a webcam box (see webcam_found). Change view when the thing to look at changes, usually at a sentence end or on the event itself; a shot lasts at least 1.5 s. Don't change view for variety. Many good clips are one shot.
+   x and focus: look at the actual frame. Give the real position of the person or action at that time. Who to follow is the person the clip is about.
+
+6. PUNCH-INS (zooms, 0-3). Only on a beat you can name; target "face" or "game". 0 is normal. Never to add motion.
+
+7. WORDS.
+   - hook: what makes someone stay, true to what the clip shows (never promise what isn't in it). Sound like a person talking, not a template. "" if the first second already hooks. Use the pronoun given. No emoji. Never mock the streamer or show them negatively.
+   - caption_style: fit the voice. pop_yellow: energetic all-round. punch_red: shock, anger, chaos. outline_white: bright gameplay. karaoke_box: busy backgrounds. clean_white: calm stories, reading, sincere talk. one_word: shouting or very fast punchlines. If two fit, take the one not used recently.
+   - captions per shot: move them off faces, off text being read, off the action.
+   - caption_fixes: correct names, slang and misheard words you clearly heard. Nonsense captions make the clip look cheap. Don't censor or rewrite what was said.
+   - emphasis_words: 1-4 words that carry the joke or the feeling.
+   - on_screen_text: almost never.
    - post_caption: one natural line in the campaign's language, may include one emoji. Required hashtags/tags are added automatically.
+
+Reread your plan as a viewer with the sound off, then with it on. If any second shows the wrong thing, fix the plan before answering.
 All times are seconds in the SOURCE clip's timeline (0 = first frame of the video you're given)."""
+
+CHECK_SCHEMA = {
+    "type": "object", "required": ["seen", "problems", "score"],
+    "properties": {
+        "seen": {"type": "string", "description": "what a stranger sees in this edit, beginning to end, 2-3 sentences"},
+        "problems": {"type": "array", "items": {
+            "type": "object", "required": ["at", "what", "fix", "serious"],
+            "properties": {"at": {"type": "number", "description": "seconds in THIS edit"}, "what": {"type": "string"},
+                           "fix": {"type": "string"},
+                           "serious": {"type": "boolean", "description": "true only if a viewer would notice and it hurts the clip"}}}},
+        "score": {"type": "integer", "description": "1-10: would a stranger watch to the end?"}}}
+
+CHECK_SYSTEM = """You are the editing manager checking a finished vertical Short before it goes to the client. Watch it once as a stranger, then check:
+- Is the person or thing the clip is about fully in view at every moment? A face cut by the edge, an empty part of a room, the action out of frame = serious.
+- Does the view show the right thing at the right time (screen while the screen matters, face while the reaction matters)?
+- Does it start and end cleanly (no half sentences, no run-on into the next topic, payoff and reaction both in)?
+- Does the hook say what really happens in it? Name the second where it happens; if there is none, that is serious.
+- Do captions match the words, and do they cover a face or text that's being read?
+- Do mouth and voice match? Is any cut confusing?
+Blurred bars above and below the picture, the red hook box and changes of view are intended: never list them. Only list what you actually see or hear. Taste is not a problem. An empty list is a good answer. Times are seconds in the video you're given."""
 
 
 # ----------------------------------------------------------------------------- video
@@ -273,11 +344,12 @@ def build_prompt(ctx: dict) -> str:
         "loudest_seconds": [[round(t, 1), round(l, 1)] for t, l in sorted(loud)],
         "webcam_found": (ctx.get("facecam") or {}).get("kind") == "webcam"
                         and ((ctx["facecam"].get("overlay") or ctx["facecam"].get("source") == "manual") or "not sure: judge by eye"),
-        "recent_caption_styles_to_avoid": ctx.get("recent_styles", [])[-3:],
+        "webcam_box_xywh": (ctx.get("facecam") or {}).get("cam"),
+        "recently_used_caption_styles": ctx.get("recent_styles", [])[-3:],
         "recent_hooks_to_avoid": ctx.get("recent_hooks", [])[-10:],
     }
     if ctx.get("scout"):     # the scout watched the whole stream and picked this moment for a reason
-        info["scout_picked_this_because"] = ctx["scout"]
+        info["scout_note_unverified"] = ctx["scout"]
     from studio.director import pauses
     words = ctx.get("words") or []
     parts = ["CLIP INFO\n" + json.dumps(info, ensure_ascii=False, indent=1),
@@ -290,10 +362,22 @@ def build_prompt(ctx: dict) -> str:
         prev = ctx.get("previous_plan") or {}
         parts.append(f"RE-EDIT. The user reviewed your last edit and asks: {ctx['notes']!r}\n"
                      f"Your last edit: hook {((prev.get('hook') or {}).get('text'))!r}, keep {prev.get('segments') or prev.get('keep')}, "
+                     f"shots {_brief_shots(prev)}, captions {prev.get('caption_style')}, "
                      f"zooms {prev.get('zooms')}. Change what they ask; keep what they didn't mention.")
+    if ctx.get("check_notes"):
+        prev = ctx.get("checked_plan") or {}
+        parts.append("FIX YOUR EDIT. You watched your finished edit and found these problems (times are in the source clip):\n"
+                     + ctx["check_notes"] + f"\nThat edit: keep {prev.get('segments')}, shots {_brief_shots(prev)}, "
+                     f"hook {((prev.get('hook') or {}).get('text'))!r}, captions {prev.get('caption_style')}. "
+                     "Fix the problems; leave everything that worked exactly as it was.")
     if ctx.get("lessons"):
         parts.append("LESSONS FROM THE USER'S REVIEWS (follow these)\n" + ctx["lessons"])
     return "\n\n".join(parts)
+
+
+def _brief_shots(plan: dict) -> list:
+    names = {v: k for k, v in TO_LAYOUT.items()}
+    return [[s["from"], s["to"], names.get(s["layout"], s["layout"]), s.get("x")] for s in plan.get("shots") or []] or plan.get("layout")
 
 
 def to_raw(d: dict, model: str, ctx: dict) -> dict:
@@ -308,6 +392,9 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
     return {
         "keep_start": keep[0]["from"], "keep_end": keep[-1]["to"], "_segments": keep,
         "layout": d.get("layout"), "game_x": d.get("game_x", 0.5), "_focus": d.get("focus") or [],
+        "_shots": d.get("shots") or [], "_edit_type": d.get("edit_type"), "_edit_plan": d.get("edit_plan") or "",
+        "_caption_why": d.get("caption_why") or "", "_caption_fixes": d.get("caption_fixes") or [],
+        "_on_screen_text": d.get("on_screen_text") or [],
         "webcam_box": {"present": False, "x": 0, "y": 0, "w": 0, "h": 0},
         "hook_text": str(hook.get("text") or "").upper(), "hook_seconds": 2.5,
         "caption_style": d.get("caption_style"), "emphasis_words": d.get("emphasis_words") or [],
@@ -327,3 +414,19 @@ def plan_raw(ctx: dict, clip_path, key: str) -> dict:
     decision, model = ask(key, video, build_prompt(ctx))
     log.info("%s: %s", model, (decision.get("verdict") or {}).get("reason", "")[:160])
     return to_raw(decision, model, ctx)
+
+
+def check_edit(out_path, plan: dict, campaign: dict, key: str) -> dict:
+    """The director watches its finished edit. Returns {"seen", "problems", "score"}; problem times are moved to source time."""
+    from studio.editor.render import Timeline
+    d, model = ask(key, proxy(Path(out_path)), "WHAT THE EDIT SHOULD DO\n" + json.dumps({
+        "campaign_brief": campaign.get("brief", ""), "edit_type": plan.get("edit_type"), "edit_plan": plan.get("edit_plan"),
+        "hook": (plan.get("hook") or {}).get("text"), "story": (plan.get("story") or {}).get("beats")}, ensure_ascii=False, indent=1),
+        schema=CHECK_SCHEMA, system=CHECK_SYSTEM)
+    timeline = Timeline(plan["segments"])
+    problems = []
+    for p in d.get("problems") or []:
+        if isinstance(p, dict) and p.get("what"):
+            at = timeline.source(float(p.get("at") or 0))
+            problems.append({"at": round(at, 1), "what": str(p["what"])[:300], "fix": str(p.get("fix") or "")[:300], "serious": bool(p.get("serious"))})
+    return {"seen": str(d.get("seen") or "")[:500], "problems": problems, "score": int(d.get("score") or 0), "model": model}

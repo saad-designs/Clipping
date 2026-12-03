@@ -229,6 +229,13 @@ Start it with `python -m studio app` or `windows\Start Loose Cut.bat`. Pages:
 - The finished-streams check runs in its own thread (`Worker._sweep_in_background`), so clips are edited while long checks run.
 - Approve/posted move files with retries (`worker.move_file`); the dashboard releases the player first (Windows WinError 32).
 
+## 9b3. Director as editing manager (Dec 3)
+- All 68 Lauren/Foltyn edits had used facecam on top, because the director could pick only one layout per clip. Now it diagnoses the clip (`edit_type`, `edit_plan`) and plans **shots**: the view can change inside a clip (`studio/editor/shots.py`: wide, person, person_full, screen, split, screen_pip, cam_only, detail). A webcam on screen is not a reason to show it. No house template.
+- `shots.track` moves the followed position onto real faces (the model's own x values are rough guesses). Director also fixes misheard captions (`caption_fixes`), moves captions per shot, and guests (e.g. Evan) get captions; game dialogue doesn't.
+- After rendering, the director watches the finished edit (`gemini_director.check_edit`) and gets one chance to fix serious problems (`Worker._check_and_fix`). Gemini busy = clip still goes to Review, marked "wasn't checked". Uses up to 3 Gemini requests per clip.
+- Scout notes are passed as unverified: the model repeated "rips off the wax" when the clip never shows it.
+- Jump cuts must go through `fps=` first (Twitch streams drop frames; the picture ran ahead of the voice on #84). `livecam.py` skips clips whose camera is frozen.
+
 ## 9c. Remote dashboard (built, NOT switched on yet: do it on the permanent laptop)
 The user wants the dashboard reachable from anywhere: backend stays on the PC, the page is hosted on Vercel and talks to the PC through Tailscale Funnel. The laptop used so far is only for building, so Funnel and Vercel were deliberately left off.
 - **Built and pushed:** `studio/auth.py`. Every /api call needs `Authorization: Bearer <token>`; dashboard password (pbkdf2, Settings → Dashboard access, min 10 chars); 30-day sessions; 5 wrong passwords lock the login for 10 min. Videos/logos/frames use signed links (`?sig=`, 6 h) because `<video>/<img>` can't send headers; `&dl=1` downloads. CORS is `*` (safe: bearer tokens, no cookies). On start-up Studio opens and prints a one-time `http://localhost:8790/#login=<token>` link, so the PC's browser is signed in. The page (`studio/web/index.html`) works served by Studio (`window.STUDIO_SAME_ORIGIN`) or from another address (asks for the PC's https address and password, shows "PC offline"). `studio/web/vercel.json` adds noindex/no-frame headers.

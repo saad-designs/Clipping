@@ -25,6 +25,14 @@ PRESETS: dict[str, dict] = {
     "punch_red":     {"text": "#FFFFFF", "active": "#FF3B3B", "emph": "#FF3B3B", "outline": "#000000",
                       "outline_w": 8, "shadow": 6, "box": False, "pop": 1.3, "size": 1.0},
 }
+PRESETS.update({
+    # calm: whole phrases in normal case, for stories and quiet talk
+    "clean_white":   {"text": "#FFFFFF", "active": "#FFFFFF", "emph": "#FFE27A", "outline": "#000000", "outline_w": 6, "shadow": 2,
+                      "box": False, "pop": 1.0, "size": 0.74, "per_line": 5, "upper": False},
+    # one huge word at a time, for shouting and fast punchlines
+    "one_word":      {"text": "#FFFFFF", "active": "#FFFFFF", "emph": "#FFD21F", "outline": "#000000", "outline_w": 12, "shadow": 5,
+                      "box": False, "pop": 1.22, "size": 1.45, "per_line": 1},
+})
 DEFAULT_PRESET = "pop_yellow"
 
 
@@ -73,22 +81,26 @@ def chunk(words: list[Word], per_line: int, max_chars: int = 16) -> list[list[Wo
 def build_ass(words: list[Word], clip_start: float, clip_end: float, style: dict,
               width: int = 1080, height: int = 1920, preset: str | None = None,
               emphasis: list[str] | tuple = (), hook: dict | None = None,
-              caption_y: int | None = None, hook_y: int | None = None, font: str | None = None) -> str:
+              caption_y=None, hook_y: int | None = None, font: str | None = None, notes: list | tuple = ()) -> str:
     """`words` use source-clip time; output times are relative to `clip_start`.
 
     style:   the studio.yaml `captions` section (size, words_per_line, uppercase, ...)
     preset:  one of PRESETS (falls back to style["preset"] / pop_yellow)
     hook:    {"text": ..., "seconds": 2.5, "color": "#RRGGBB"} title at the top, or None
-    caption_y / hook_y: vertical centre of the caption line / hook, in pixels
+    caption_y / hook_y: vertical centre of the caption line / hook, in pixels (caption_y may be a function of time)
+    notes:   small on-screen labels: {"text", "start", "end", "spot": top|middle|low}
     """
     p = PRESETS.get(preset or style.get("preset") or DEFAULT_PRESET, PRESETS[DEFAULT_PRESET])
     font = font or style.get("font") or DEFAULT_FONT
     if font == "Arial":            # old studio.yaml default: use the bundled bold font instead
         font = DEFAULT_FONT
-    size = int(int(style.get("size", 104)) * p["size"])
+    size0 = int(style.get("size", 104))
+    size = int(size0 * p["size"])
+    hook_size = size if p.get("per_line") is None else size0
     if caption_y is None:
         caption_y = int(height * float(style.get("position", 0.70)))
-    upper = style.get("uppercase", True)
+    upper = p.get("upper", style.get("uppercase", True))
+    y_at = caption_y if callable(caption_y) else (lambda t: caption_y)
     emph = {_norm(e) for phrase in emphasis for e in phrase.split()}
     length = clip_end - clip_start
 
@@ -109,7 +121,8 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{font},{size},{_ass_color(p["text"])},{_ass_color(p["text"])},{_ass_color(p["outline"])},{back},-1,0,0,0,100,100,1,0,{border_style},{p["outline_w"]},{p["shadow"]},5,60,60,0,1
-Style: Hook,{font},{int(size * 0.82)},{_ass_color(hook_color)},{_ass_color(hook_color)},{_ass_color(hook_box)},{_ass_color(hook_box)},-1,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Hook,{font},{int(hook_size * 0.82)},{_ass_color(hook_color)},{_ass_color(hook_color)},{_ass_color(hook_box)},{_ass_color(hook_box)},-1,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Note,{font},{int(size0 * 0.6)},&H00101010,&H00101010,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,1,0,3,18,0,5,90,90,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -121,12 +134,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if hook and hook.get("text"):
         secs = min(float(hook.get("seconds", 2.5)), max(length - 0.5, 0.5))
         hy = hook_y if hook_y is not None else int(height * 0.16)
-        text = _clean(hook["text"].upper() if upper else hook["text"])
+        text = _clean(hook["text"].upper())
         anim = r"{\an5\pos(%d,%d)\fscx60\fscy60\t(0,140,\fscx108\fscy108)\t(140,240,\fscx100\fscy100)\fad(0,220)}" % (cx, hy)
         lines.append(f"Dialogue: 1,{_ts(0)},{_ts(secs)},Hook,,0,0,0,,{anim}{text}")
 
-    max_chars = int(style.get("max_chars") or round(16 * 96 / max(size, 1)))   # ~16 caps fit at size 96
-    groups = chunk(words, int(style.get("words_per_line", 3)), max_chars)
+    for n in notes or []:
+        ny = int(height * {"top": 0.20, "middle": 0.50}.get(n.get("spot"), 0.80))
+        anim = r"{\an5\pos(%d,%d)\fscx80\fscy80\t(0,120,\fscx100\fscy100)\fad(0,180)}" % (cx, ny)
+        lines.append(f"Dialogue: 1,{_ts(n['start'])},{_ts(min(n['end'], length))},Note,,0,0,0,,{anim}{_clean(n['text'])}")
+
+    max_chars = int(style.get("max_chars") or round(16 * 96 / max(size, 1) * (1 if upper else 1.6)))   # ~16 caps fit at size 96
+    groups = chunk(words, int(p.get("per_line") or style.get("words_per_line", 3)), max_chars)
     active, emph_c, base = _ass_color(p["active"]), _ass_color(p["emph"]), _ass_color(p["text"])
     pop = int(p["pop"] * 100)
     for gi, group in enumerate(groups):
@@ -150,6 +168,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     parts.append(r"{\c%s}%s{\c%s}" % (emph_c + "&", t, base + "&"))
                 else:
                     parts.append(t)
-            pos = r"{\an5\pos(%d,%d)}" % (cx, caption_y)
+            pos = r"{\an5\pos(%d,%d)}" % (cx, y_at(group[0].start))
             lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{pos}{' '.join(parts)}")
     return header + "\n".join(lines) + "\n"

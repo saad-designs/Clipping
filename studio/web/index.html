@@ -473,8 +473,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = (n, cls = "") => `<svg class="i ${cls}"><use href="#i-${n}"/></svg>`;
-const STYLES = { pop_yellow: "Pop yellow", karaoke_box: "Karaoke box", outline_white: "Big outline", punch_red: "Punch red" };
-const LAYOUTS = { facecam_split: "Facecam top, game below", face_crop: "Face crop", blur_fit: "Full frame + blur", game_only: "Game only" };
+const STYLES = { pop_yellow: "Pop yellow", karaoke_box: "Karaoke box", outline_white: "Big outline", punch_red: "Punch red", clean_white: "Calm white", one_word: "One big word" };
+const LAYOUTS = { facecam_split: "Facecam top, game below", face_crop: "Face crop", blur_fit: "Full frame + blur", game_only: "Screen only", follow: "Follow the person", fill: "Person, full height", cam_only: "Webcam only", pip: "Screen with small webcam", detail: "Close-up of a detail" };
 const ago = (ts) => { if (!ts) return "never"; const s = Date.now() / 1000 - ts; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : s < 7 * 86400 ? Math.round(s / 86400) + " d ago" : new Date(ts * 1000).toLocaleDateString(); };
 const until = (ts) => { const s = ts - Date.now() / 1000; return s <= 60 ? "in a minute" : s < 3600 ? `in ${Math.round(s / 60)} min` : `in ${Math.round(s / 3600)} h`; };
 const clock = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -940,12 +940,16 @@ function tabPanel(c) {
   if (ins.tab === "director") {
     const moves = [];
     if (p.hook?.text) moves.push(["Hook", `“${esc(p.hook.text)}”${p.hook_why ? ` · ${esc(p.hook_why)}` : ""}`]);
-    if (p.layout) moves.push(["Layout", `${esc(LAYOUTS[p.layout] || p.layout)}${p.layout_why ? ` · ${esc(p.layout_why)}` : ""}`]);
+    for (const s of (p.shots || []).length > 1 ? p.shots : []) moves.push([`${s.from.toFixed(0)}–${s.to.toFixed(0)}s`, `${esc(LAYOUTS[s.layout] || s.layout)}${s.why ? ` · ${esc(s.why)}` : ""}`]);
+    if (p.layout && !(p.shots?.length > 1)) moves.push(["Layout", `${esc(LAYOUTS[p.layout] || p.layout)}${p.shots?.[0]?.why || p.layout_why ? ` · ${esc(p.shots?.[0]?.why || p.layout_why)}` : ""}`]);
+    if (p.caption_fixes?.length) moves.push(["Captions fixed", p.caption_fixes.map((f) => `${esc(f.heard)} → ${esc(f.correct)}`).join(", ")]);
     if (p.segments?.length > 1) moves.push(["Cuts", `${p.segments.length - 1} jump cut${p.segments.length > 2 ? "s" : ""} over dead air`]);
     for (const z of p.zooms || []) moves.push([`Zoom ${z.at.toFixed(1)}s`, `${z.target ? `On the ${esc(z.target)}` : "Punch-in"}${z.why ? ` · ${esc(z.why)}` : ""}`]);
     const tl = p.watched?.timeline || [];
     return `${p.watched?.summary ? `<div class="note info"><b>What it saw</b><br>${esc(p.watched.summary)}</div>` : ""}
       ${m.scout?.what ? `<div class="note"><b>Why the scout picked it</b><br>${esc(m.scout.what)}${m.scout.why ? ` ${esc(m.scout.why)}` : ""}</div>` : ""}
+      ${p.edit_plan ? `<div class="note"><b>Edit plan${p.edit_type ? ` · ${esc(p.edit_type.replace(/_/g, " "))}` : ""}</b><br>${esc(p.edit_plan)}</div>` : ""}
+      ${p.check ? `<div class="note ${p.check.done && !(p.check.problems || []).some((x) => x.serious) ? "info" : "warn"}"><b>${!p.check.done ? "Gemini was busy, so this edit wasn't checked" : p.check.fixed ? "Checked, and fixed these" : (p.check.problems || []).length ? "Checked, and noticed" : "Checked: no problems found"}</b>${(p.check.problems || []).map((x) => `<br>${esc(x.what)}`).join("")}</div>` : ""}
       ${p.why ? `<div class="note"><b>Director's call</b><br>${esc(p.why)}</div>` : ""}
       ${moves.length ? `<h3>Editing moves</h3><ul class="moves">${moves.map(([k, v]) => `<li><span class="k">${k}</span><span>${v}</span></li>`).join("")}</ul>` : ""}
       ${tl.length ? `<details><summary style="cursor:pointer;color:var(--muted);font-weight:600">Second by second (${tl.length})</summary><div class="timeline" style="margin-top:12px">${tl.map((e) => `<div><b>${(+e.t).toFixed(0)}s</b>${esc(e.game)}${e.streamer ? ` · <i>${esc(e.streamer)}</i>` : ""}</div>`).join("")}</div></details>` : ""}
@@ -971,7 +975,7 @@ function tabPanel(c) {
         <label class="f">Layout <select id="e-layout">${Object.entries(LAYOUTS).map(([k, v]) => `<option value="${k}" ${k === p.layout ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
       <div class="head-actions"><button class="primary" data-iact="savelook">${icon("refresh", "sm")}Save and re-render</button></div>`;
   }
-  const ideas = ["Stronger hook", "Start 2s later", "End right after the reaction", "Shorter", "No zooms", "Zoom on her face at the reaction", "Different caption style"];
+  const ideas = ["Stronger hook", "No facecam", "Show the screen", "Start 2s later", "End right after the reaction", "Shorter", "No zooms", "Zoom on her face at the reaction", "Different caption style"];
   return `<p style="margin:0;color:var(--muted)">Tell the director what to change, in plain words. It edits the clip again and it comes back to Review.</p>
     <label class="f">Your notes <textarea id="e-notes" rows="4" placeholder="e.g. the hook gives away the ending; start when she says 'watch this'"></textarea></label>
     <div class="suggest">${ideas.map((t) => `<button type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div>

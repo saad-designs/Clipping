@@ -18,7 +18,7 @@ from studio import director, gemini_director
 from studio.client import Client, ServerError
 from studio.editor import facecam as facecam_mod
 from studio.editor import render as render_mod
-from studio.editor import livecam, transcribe
+from studio.editor import livecam, shots, transcribe
 from studio.editor.pipeline import probe
 from studio.store import Store
 from watcher import audio
@@ -291,12 +291,20 @@ class Worker:
                                        error="Skipped: the camera is frozen while the voice goes on")
                 log.info("clip #%s skipped: frozen camera", cid)
                 return
-            word_objs = director.streamer_words(word_objs, plan)
+            directed = not clip["lock_plan"] and str(plan.get("source", "")).startswith("gemini")
+            if directed:
+                plan["focus"] = shots.track(src, plan) or plan.get("focus") or []
             self.status = f"#{cid}: rendering"
             out_dir = self.store.output_dir() / safe(camp["name"]) / "review"
             out = out_dir / f"{clip_stem(clip)}.mp4"
-            render_mod.render(src, plan, out, camp, word_objs, plan.get("facecam") or fc,
-                              {"size": 104, "words_per_line": 3, "uppercase": True}, s.get("encoder") or "auto")
+
+
+            def render(p):
+                render_mod.render(src, p, out, camp, director.streamer_words(word_objs, p), p.get("facecam") or fc,
+                                  {"size": 104, "words_per_line": 3, "uppercase": True}, s.get("encoder") or "auto")
+            render(plan)
+            if directed and s.get("gemini_api_key"):
+                plan = self._check_and_fix(cid, clip, camp, ctx, src, out, plan, s, render)
             self.store.update_clip(cid, status="review", plan=plan, out_path=str(out), lock_plan=0, notes="")
             log.info("clip #%s ready for review (%s, %s)", cid, plan["layout"], plan.get("source"))
         except Exception as e:
@@ -304,6 +312,34 @@ class Worker:
             self.store.update_clip(cid, status="failed", error=f"{type(e).__name__}: {str(e)[-600:]}")
         finally:
             self.current = None
+
+    def _check_and_fix(self, cid, clip, camp, ctx, src, out, plan, s, render) -> dict:
+        """The director watches its finished edit and gets one chance to fix what's wrong with it.
+        Never blocks a clip: if Gemini is busy, the first edit goes to Review, marked as not checked."""
+        self.status = f"#{cid}: director is checking the edit"
+        try:
+            check = gemini_director.check_edit(out, plan, camp, s["gemini_api_key"])
+        except Exception as e:
+            log.info("clip #%s: edit not checked (%s)", cid, str(e)[:160])
+            return {**plan, "check": {"done": False}}
+        serious = [p for p in check["problems"] if p["serious"]]
+        plan = {**plan, "check": {"done": True, "fixed": False, **check}}
+        if not serious:
+            return plan
+        self.status = f"#{cid}: director is fixing the edit"
+        notes = "\n".join(f"- at {p['at']}s: {p['what']} Fix: {p['fix']}" for p in serious)
+        try:
+            raw = gemini_director.plan_raw({**ctx, "check_notes": notes, "checked_plan": plan}, src, s["gemini_api_key"])
+            new = director.validate(raw, ctx)
+        except Exception as e:
+            log.info("clip #%s: problems found but not fixed (%s)", cid, str(e)[:160])
+            return plan
+        if new.get("skip") and not clip["notes"]:       # seen again, it can't be saved: say so on the clip, the user decides
+            return {**plan, "skip": True, "skip_reason": new.get("skip_reason") or serious[0]["what"]}
+        new["focus"] = shots.track(src, new) or new.get("focus") or []
+        self.status = f"#{cid}: rendering the fixed edit"
+        render(new)
+        return {**new, "check": {**plan["check"], "fixed": True}}
 
     def _facecam(self, src: Path, camp: dict, channel: str) -> dict:
         """The campaign's per-channel setting wins: a drawn box, 'none', or automatic detection."""

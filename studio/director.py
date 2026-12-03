@@ -19,13 +19,14 @@ import random
 import re
 import subprocess
 
+from studio.editor import shots as shots_mod
 from studio.editor.captions import PRESETS
 from studio.editor.render import SFX
 from studio.editor.transcribe import Word
 
 log = logging.getLogger("director")
 
-LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only", "follow", "cam_only"]
+LAYOUTS = ["facecam_split", "face_crop", "blur_fit", "game_only", "follow", "cam_only", "fill", "pip", "detail"]
 CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right", "none"]
 STYLES = list(PRESETS)
 SOUNDS = sorted(SFX) or ["boom", "whoosh", "pop", "riser", "ding", "bass_drop"]
@@ -263,18 +264,22 @@ def validate(raw: dict, ctx: dict) -> dict:
     if box.get("present") and not fc.get("cam") and 0.03 < _num(box.get("w"), 0) < 0.6 and 0.03 < _num(box.get("h"), 0) < 0.7:
         x, y, w, h = (min(max(_num(box.get(k), 0), 0), 1) for k in "xywh")
         fc = {"kind": "webcam", "cam": [x, y, min(w, 1 - x), min(h, 1 - y)], "source": "ai"}
-    layout = c.get("layout") or raw.get("layout")
-    if layout not in LAYOUTS:
+    layout = c.get("layout") or raw.get("layout") or ("blur_fit" if not raw.get("_shots") else None)
+    if layout not in LAYOUTS or layout == "detail":
         layout = "blur_fit"
     if layout == "facecam_split" and not fc.get("cam"):
         layout = "face_crop" if fc.get("kind") == "center_face" else "blur_fit"
 
-    if layout == "cam_only" and not fc.get("cam"):
+    if layout in ("cam_only", "pip") and not fc.get("cam"):
         layout = "blur_fit"
     if layout == "follow" and fc.get("overlay"):    # there is a real webcam box: the camera isn't full screen
         layout = "facecam_split"
+    shots = shots_mod.clean(raw["_shots"], segments, fc, layout) if raw.get("_shots") and not c.get("layout") else []
+    if shots:
+        layout = shots_mod.main_layout(shots)
     focus = [{"t": round(_num(p.get("t"), 0), 2), "x": round(min(max(_num(p.get("x"), 0.5), 0), 1), 3)}
-             for p in raw.get("_focus") or [] if isinstance(p, dict)] if layout in ("follow", "cam_only") else []
+             for p in raw.get("_focus") or [] if isinstance(p, dict)] if any(
+                 l in shots_mod.FOLLOWS for l in [layout, *[s["layout"] for s in shots]]) else []
 
     def inside(t: float) -> bool:
         return any(a + 0.2 <= t <= b - 0.3 for a, b in segments)
@@ -289,7 +294,15 @@ def validate(raw: dict, ctx: dict) -> dict:
             if z.get("why"):
                 item["why"] = str(z["why"])[:200]
             zooms.append(item)
-    zooms = zooms[:3]
+    # a punch-in on a wide or detail view only crops off what the view is there to show
+    zooms = [z for z in zooms if not any(s["from"] <= z["at"] <= s["to"] and s["layout"] in ("blur_fit", "detail") for s in shots)][:3]
+    fixes = [{"at": _num(f.get("at"), -1), "heard": str(f.get("heard") or ""), "correct": str(f.get("correct") or "").strip()}
+             for f in raw.get("_caption_fixes") or [] if isinstance(f, dict) and f.get("heard") and str(f.get("correct") or "").strip()
+             and str(f["correct"]).strip().lower() != str(f["heard"]).strip().lower()][:20]
+    labels = [{"from": round(_num(n.get("from"), -1), 2), "to": round(_num(n.get("to"), -1), 2), "text": str(n.get("text")).strip()[:40],
+               "spot": n.get("spot") if n.get("spot") in shots_mod.SPOTS else "top"}
+              for n in raw.get("_on_screen_text") or [] if isinstance(n, dict) and str(n.get("text") or "").strip()
+              and inside(_num(n.get("from"), -1)) and 0.8 <= _num(n.get("to"), 0) - _num(n.get("from"), 0) <= 8][:2]
     sfx = [{"at": round(_num(s.get("at"), -1), 2), "sound": s.get("sound")}
            for s in raw.get("sfx") or [] if s.get("sound") in SFX and start <= _num(s.get("at"), -1) <= end - 0.2][:4]
 
@@ -324,7 +337,9 @@ def validate(raw: dict, ctx: dict) -> dict:
         "why": str(raw.get("why") or ""), "quality": q,
         "skip": bool(raw.get("skip")), "skip_reason": str(raw.get("skip_reason") or ""),
         "source": raw.get("_source", "ai"), "usage": raw.get("_usage"), "kind": raw.get("_kind"),
-        "segments": segments, "focus": focus,
+        "segments": segments, "focus": focus, "shots": shots,
+        "edit_type": raw.get("_edit_type"), "edit_plan": str(raw.get("_edit_plan") or "")[:900],
+        "caption_why": str(raw.get("_caption_why") or "")[:300], "caption_fixes": fixes, "on_screen_text": labels,
         # where the captions were moved to survives a re-edit in the same layout
         "caption_at": (ctx.get("previous_plan") or {}).get("caption_at")
         if (ctx.get("previous_plan") or {}).get("layout") == layout else None, "speech": [s for s in raw.get("_speech") or [] if isinstance(s, dict)],
@@ -491,8 +506,27 @@ def clean_segments(segs, dur: float, lo: float, hi: float, payoff: float | None 
     return [[round(a, 2), round(b, 2)] for a, b in out]
 
 
+def fix_words(words: list[Word], fixes: list[dict]) -> list[Word]:
+    """Misheard words the director corrected. Only where exactly those words are, near that time."""
+    norm = lambda s: re.sub(r"[^\w']", "", s.lower())
+    words = list(words)
+    for f in fixes or []:
+        want = [norm(x) for x in f["heard"].split() if norm(x)]
+        n = len(want)
+        hits = [i for i in range(len(words) - n + 1) if n and [norm(w.text) for w in words[i:i + n]] == want
+                and abs(words[i].start - f["at"]) <= 3]
+        if not hits:
+            continue
+        i = min(hits, key=lambda k: abs(words[k].start - f["at"]))
+        a, b, new = words[i].start, words[i + n - 1].end, f["correct"].split()
+        step = (b - a) / len(new)
+        words[i:i + n] = [Word(a + k * step, a + (k + 1) * step, t) for k, t in enumerate(new)]
+    return words
+
+
 def streamer_words(words: list[Word], plan: dict) -> list[Word]:
-    """Captions show what the streamer says, not game characters (the director marks who talks when)."""
+    """Captions show what the people say, not game characters (the director marks who talks when)."""
+    words = fix_words(words, plan.get("caption_fixes"))
     other = [(float(s["from"]), float(s["to"])) for s in plan.get("speech") or []
              if s.get("who") in ("game", "other") and "from" in s and "to" in s]
     if not other:
