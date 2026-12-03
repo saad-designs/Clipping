@@ -93,10 +93,19 @@ def hls_section(m3u8_url: str, start: float, end: float, out: Path) -> float:
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"joining segments failed: {r.stderr[-300:]}")
+    if not has_video(out):       # an audio-only download would look fine until the edit fails
+        out.unlink(missing_ok=True)
+        raise RuntimeError("the download has sound but no picture; it will be tried again")
     return picked[0][0]
 
 
-def media_url(page_url: str, fmt: str = "best[height<=1080]/best") -> str:
+def has_video(path: Path) -> bool:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=index", "-of", "csv=p=0",
+                        str(path)], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+def media_url(page_url: str, fmt: str = "best[height<=1080][vcodec!=none]/best[vcodec!=none]/best") -> str:
     import yt_dlp
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "format": fmt}) as y:
         info = y.extract_info(page_url, download=False)
