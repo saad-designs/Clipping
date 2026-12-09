@@ -1,44 +1,36 @@
-"""Approve / Mark posted while a browser still has the video open (Windows: WinError 32)."""
+"""The whole folder copied to another laptop: saved file paths still lead to the files."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
-from studio import worker
+from studio.store import Store
 
 
 class MoveTests(unittest.TestCase):
-    def test_retries_while_the_file_is_held(self):
+    def test_paths_from_the_old_laptop_are_fixed(self):
         with tempfile.TemporaryDirectory() as d:
-            src, dest = Path(d) / "a.mp4", Path(d) / "b.mp4"
-            src.write_bytes(b"video")
-            real = worker.shutil.move
-            calls = []
+            new = Path(d) / "Clipping"
+            st = Store(new / "studio_data")
+            (new / "studio_data" / "clips" / "a.mp4").write_bytes(b"x")
+            (new / "Campaigns" / "Gabby" / "review").mkdir(parents=True)
+            (new / "Campaigns" / "Gabby" / "review" / "a.mp4").write_bytes(b"x")
+            cid = st.add_clip("Gabby", r"D:\Saad Things\Clipping\studio_data\clips\a.mp4")
+            st.update_clip(cid, out_path=r"D:\Saad Things\Clipping\Campaigns\Gabby\review\a.mp4")
+            gone = st.add_clip("Gabby", r"D:\Old\studio_data\clips\missing.mp4")
+            c = st.save_campaign({"name": "Gabby"})
+            (st.campaign_dir(c["slug"]) / "logo.png").write_bytes(b"x")
+            f = st.campaign_dir(c["slug"]) / "campaign.json"
+            f.write_text(json.dumps({**c, "logo_path": rf"D:\Old\studio_data\campaigns\{c['slug']}\logo.png"}), encoding="utf-8")
+            st.db.close()
 
-            def flaky(s, t):
-                calls.append(1)
-                if len(calls) < 3:
-                    raise PermissionError(32, "being used by another process")
-                return real(s, t)
-            with mock.patch.object(worker.shutil, "move", side_effect=flaky), mock.patch.object(worker.time, "sleep"):
-                worker.move_file(src, dest)
-            self.assertEqual((len(calls), dest.read_bytes(), src.exists()), (3, b"video", False))
-
-    def test_still_held_copies_and_cleans_up_later(self):
-        with tempfile.TemporaryDirectory() as d:
-            src, dest = Path(d) / "a.mp4", Path(d) / "b.mp4"
-            src.write_bytes(b"video")
-            worker._leftovers.clear()
-            with mock.patch.object(worker.shutil, "move", side_effect=PermissionError(32, "held")), \
-                    mock.patch.object(worker.time, "sleep"):
-                worker.move_file(src, dest)
-            self.assertEqual(dest.read_bytes(), b"video")              # the clip is where it should be
-            self.assertEqual(worker._leftovers, [src])                 # the original goes on a later try
-            other = Path(d) / "c.mp4"
-            other.write_bytes(b"x")
-            worker.move_file(other, Path(d) / "d.mp4")
-            self.assertFalse(src.exists())
-            self.assertEqual(worker._leftovers, [])
+            st = Store(new / "studio_data")
+            self.assertEqual(Path(st.clip(cid)["src_path"]), new / "studio_data" / "clips" / "a.mp4")
+            self.assertEqual(Path(st.clip(cid)["out_path"]), new / "Campaigns" / "Gabby" / "review" / "a.mp4")
+            self.assertIn("missing.mp4", st.clip(gone)["src_path"])          # not here either: left alone
+            self.assertTrue(Path(st.campaign("Gabby")["logo_path"]).exists())
+            self.assertEqual(st.relocate(), 0)
+            st.db.close()
 
 
 if __name__ == "__main__":

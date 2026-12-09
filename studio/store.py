@@ -87,6 +87,41 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.commit()
+        self.relocate()
+
+    def moved(self, path: str | None) -> str | None:
+        """A file path written on another computer (or folder), pointed at the same file here.
+        None if it's fine as it is or can't be found here either."""
+        if not path or Path(path).exists():
+            return None
+        parts = Path(path.replace("\\", "/")).parts
+        out = self.output_dir()
+        for anchor, base in ((self.root.name, self.root), (out.name, out)):
+            if anchor in parts:
+                here = base.joinpath(*parts[len(parts) - parts[::-1].index(anchor):])
+                if here.exists():
+                    return str(here)
+        return None
+
+    def relocate(self) -> int:
+        """After the folder was copied to another laptop or place: fix the saved file paths. Returns how many."""
+        n = 0
+        with self.lock:
+            for r in self.db.execute("SELECT id, src_path, out_path FROM clips").fetchall():
+                new = {k: self.moved(r[k]) for k in ("src_path", "out_path")}
+                new = {k: v for k, v in new.items() if v}
+                if new:
+                    self.db.execute(f"UPDATE clips SET {', '.join(f'{k}=?' for k in new)} WHERE id=?", (*new.values(), r["id"]))
+                    n += len(new)
+            self.db.commit()
+            for f in (self.root / "campaigns").glob("*/campaign.json"):
+                c = json.loads(f.read_text(encoding="utf-8"))
+                fixed = {k: self.moved(v) for k, v in c.items() if k.endswith("_path") and isinstance(v, str)}
+                fixed = {k: v for k, v in fixed.items() if v}
+                if fixed:
+                    f.write_text(json.dumps({**c, **fixed}, indent=2, ensure_ascii=False), encoding="utf-8")
+                    n += len(fixed)
+        return n
 
     # ---- settings -----------------------------------------------------------
     def settings(self) -> dict:

@@ -247,6 +247,11 @@ The user wants the dashboard reachable from anywhere: backend stays on the PC, t
   5. Test from a phone on mobile data: sign in, play a clip, Download, approve. Then turn the PC off: the page should say "Your PC is offline".
 - The build laptop has Tailscale installed and signed in (machine `asus-rog`) but **no Funnel/serve config**. Remove the device from the tailnet, or uninstall Tailscale, if it's no longer wanted.
 
+## 9d. Moving to the permanent laptop (Dec 9)
+- `MOVE.md` is the step-by-step guide: close Loose Cut, copy the whole folder (with `.git`, `studio_data/`, `Campaigns/`) by USB, run setup + check, `windows\Start with Windows.bat` (Startup-folder shortcut; undo with `Stop starting with Windows.bat`), lid/sleep settings, then section 9c.
+- `Store.relocate()` runs on every start: absolute clip/asset paths saved on the old laptop (`D:\Saad Things\Clipping\...`) are pointed at the same files under the new folder, matched from `studio_data`/`Campaigns` onward. Paths that can't be found are left alone.
+- Run Loose Cut on one laptop only: two copies would clip the same streams and share the Gemini quota.
+
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
    - If it's a git checkout: `git fetch origin ccr-8c9d8d98-0303s9 && git checkout ccr-8c9d8d98-0303s9 && git pull`.
