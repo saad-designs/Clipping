@@ -293,9 +293,9 @@ def ask(key: str, video: bytes, prompt: str, models: list[str] | None = None,
     for model in models:
         if time.time() < _available_at(model):
             continue
+        parts = [{"type": "video", "data": base64.b64encode(video).decode(), "mime_type": "video/mp4"}] if video else []
         body = {"model": model, "store": False, "system_instruction": system or SYSTEM,
-                "input": [{"type": "video", "data": base64.b64encode(video).decode(), "mime_type": "video/mp4"},
-                          {"type": "text", "text": prompt}],
+                "input": [*parts, {"type": "text", "text": prompt}],
                 "response_format": {"type": "text", "mime_type": "application/json", "schema": schema or SCHEMA},
                 "generation_config": {"thinking_level": "high"}}
         try:

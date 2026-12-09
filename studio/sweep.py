@@ -31,6 +31,7 @@ from watcher.scorer import phrase
 log = logging.getLogger("sweep")
 
 GQL = "https://gql.twitch.tv/gql"
+AVOID = 45.0               # a moment this close to an existing clip of the same stream is the same moment
 PRE, POST = 35, 25          # seconds kept around each moment (the director trims later)
 VIEWER_CLIP_MIN_VIEWS = 20  # a viewer clip this popular gets judged even if the scout passed over it
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36"}
@@ -237,7 +238,7 @@ def kick_vods(slug: str, since: float) -> list[dict]:
 
 # ----------------------------------------------------------------------------- picking moments
 def pick_moments(platform: str, v: dict, clips: list[dict], top: int, workdir: Path,
-                 allowed: list[tuple[float, float]] | None = None) -> tuple[list[dict], list]:
+                 allowed: list[tuple[float, float]] | None = None, avoid: tuple = ()) -> tuple[list[dict], list]:
     """[{"at", "score", "viewer_clips"}], plus the chat replay (for top_chat).
 
     `allowed`: only pick moments inside these (start, end) ranges, e.g. the campaign's game.
@@ -262,6 +263,7 @@ def pick_moments(platform: str, v: dict, clips: list[dict], top: int, workdir: P
     if allowed is not None:
         scored = [(at, s) for at, s in scored if any(a <= at <= b for a, b in allowed)]
         vc = [c for c in vc if any(a <= float(c["videoOffsetSeconds"]) <= b for a, b in allowed)]
+    scored = [(at, sc) for at, sc in scored if all(abs(at - x) > AVOID for x in avoid)]
     picks = vod.pick(scored, top, 90, duration)
     moments = []
     for at, score in picks:
@@ -292,13 +294,15 @@ def _audio_scores(platform: str, v: dict, workdir: Path) -> list:
 
 
 def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, top: int,
-                  allowed, on_status) -> tuple[list[dict], list]:
+                  allowed, on_status, avoid: tuple = (), min_score: int | None = None) -> tuple[list[dict], list]:
     """The director watches the (game) parts of the stream and picks the moments itself."""
     from studio import scan
     chat = vod.twitch_chat(v["id"]) if ch["platform"] == "twitch" else []
     ranges = allowed if allowed is not None else [(0.0, v["duration"])]
     found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status)
-    good = sorted((m for m in found if m["score"] >= scan.MIN_SCORE), key=lambda m: -m["score"])[:top]
+    far = lambda at: all(abs(at - x) > AVOID for x in avoid)       # not a moment that's already a clip
+    floor = scan.MIN_SCORE if min_score is None else min_score
+    good = sorted((m for m in found if m["score"] >= floor and far(m["at"])), key=lambda m: -m["score"])[:top]
     log.info("scout found %d moments in %s (%d good enough)", len(found), v["id"], len(good))
     # Safety net: the clips viewers made most are real evidence. If the scout passed over one,
     # still hand it to the editing director, which watches it properly and can turn it down.
@@ -307,7 +311,7 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
     for c in vc[:2]:
         at = float(c["videoOffsetSeconds"]) + float(c.get("durationSeconds") or 30) * 0.6
         inside = ranges is None or any(a <= at <= b for a, b in ranges)
-        if inside and all(abs(at - m["at"]) > 45 for m in good):
+        if inside and far(at) and all(abs(at - m["at"]) > 45 for m in good):
             good.append({"start": float(c["videoOffsetSeconds"]), "at": at,
                          "end": float(c["videoOffsetSeconds"]) + float(c.get("durationSeconds") or 30),
                          "score": scan.MIN_SCORE, "what": f"viewers clipped this ({c.get('viewCount')} views); the scout didn't pick it",
@@ -316,7 +320,7 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
     for a, b, value in heatmap_peaks(v.get("heatmap") or [], 2):
         at = (a + b) / 2
         inside = any(x <= at <= y for x, y in ranges)
-        if inside and all(abs(at - m["at"]) > 45 for m in good):
+        if inside and far(at) and all(abs(at - m["at"]) > 45 for m in good):
             good.append({"start": max(0.0, a - 15), "at": at, "end": b + 10, "score": scan.MIN_SCORE,
                          "what": f"one of the most replayed parts of the video (replay level {value:.2f}); the scout didn't pick it",
                          "why": "most replayed"})
@@ -360,11 +364,75 @@ def window(m: dict) -> tuple[float, float]:
 
 
 # ----------------------------------------------------------------------------- main
+def list_vods(ch: dict, since: float, seen: set, campaign: str) -> tuple[list[dict], list]:
+    if ch["platform"] == "twitch":
+        return twitch_vods(ch["login"], since)
+    if ch["platform"] == "youtube":
+        return youtube_vods(ch["login"], since, seen, campaign), []
+    if ch["platform"] == "kick":
+        return kick_vods(ch["login"], since), []
+    return [], []
+
+
+def clipped_at(store, campaign: str, platform: str, vod_id: str) -> list[float]:
+    """Where in this stream the campaign already has clips (from the clip file names)."""
+    out = []
+    for c in store.clips(limit=5000):
+        name = Path(c["src_path"]).stem.replace("_long", "")
+        if c["campaign"] == campaign and name.startswith(f"{platform}_{vod_id}_"):
+            try:
+                out.append(float(name.rpartition("_")[2]))
+            except ValueError:
+                pass
+    return out
+
+
+def clip_vod(store, camp: dict, ch: dict, v: dict, clips: list, top: int, on_status=lambda s: None,
+             avoid: tuple = (), min_score: int | None = None) -> int:
+    """Pick the best moments of one finished stream and download them as new clips. Returns how many."""
+    key = f"{ch['platform']}:{ch['login']}"
+    allowed = allowed_ranges(v, camp.get("games") or [])
+    if allowed is not None and not allowed:
+        log.info("skipping %s %s: not one of %s", key, v["title"][:50], camp["games"])
+        return 0
+    on_status(f"finding the best moments in {key}: {v['title'][:50]}")
+    s = store.settings()
+    if ch["platform"] == "twitch":       # before spending Gemini requests on it
+        media_url(v["url"])               # raises NoPicture
+    if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick", "youtube"):
+        moments, chat = scout_moments(store, s["gemini_api_key"], ch, camp, v, clips, top, allowed, on_status, avoid, min_score)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            moments, chat = pick_moments(ch["platform"], v, clips, top, Path(tmp), allowed, avoid)
+    m3u8 = (v.get("m3u8") or media_url(v["url"])) if moments and ch["platform"] != "youtube" else None
+    have = {Path(c["src_path"]).name for c in store.clips(limit=5000) if c["campaign"] == camp["name"]}
+    clips_dir = store.root / "clips"
+    n = 0
+    for i, m in enumerate(moments, 1):
+        out = clips_dir / f"{ch['platform']}_{v['id']}_{int(m['at'])}.mp4"
+        if out.name in have:      # an interrupted run already got this one
+            continue
+        on_status(f"downloading moment {i}/{len(moments)} from {key}")
+        start, stop = window(m)
+        if ch["platform"] == "youtube":   # DASH, not HLS: let yt-dlp cut it
+            real_start = _ytdlp_section(v["url"], start, stop, out)
+        else:
+            real_start = hls_section(m3u8, start, stop, out)
+        sig = {"z_hype": min(m["score"], 30), "top_chat": top_chat(chat, m["at"]) if chat else []}
+        meta = {"moment_offset": round(m["at"] - real_start, 2), "signals": sig, "score": m["score"],
+                "viewer_clips": m["viewer_clips"], "vod": v["url"], "vod_time": round(m["at"], 1),
+                "vod_title": v["title"], "clip_start": round(real_start, 2)}
+        if m.get("scout"):     # what the scout saw, in this clip's own time
+            meta["scout"] = {**m["scout"], "start": round(m["start"] - real_start, 1),
+                             "peak": round(m["at"] - real_start, 1), "end": round(m["end"] - real_start, 1)}
+        n += 1 if store.add_clip(camp["name"], str(out), key, "vod", None, meta) else 0
+    return n
+
+
 def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
     """Check every streamer in active campaigns once. Returns {"new_clips", "vods", "errors"}."""
     result = {"new_clips": 0, "vods": 0, "errors": []}
     seen = set(store.seen_vods())
-    clips_dir = store.root / "clips"
     for camp in store.campaigns():
         if not camp["active"]:
             continue
@@ -374,64 +442,63 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
             since = max(store.last_sweep(key), time.time() - max_age_days * 86400)
             try:
                 on_status(f"checking {key} for finished streams")
-                clips: list = []
-                if ch["platform"] == "twitch":
-                    vods, clips = twitch_vods(ch["login"], since)
-                elif ch["platform"] == "youtube":
-                    vods = youtube_vods(ch["login"], since, seen, camp["name"])
-                elif ch["platform"] == "kick":
-                    vods = kick_vods(ch["login"], since)
-                else:
-                    continue
+                vods, clips = list_vods(ch, since, seen, camp["name"])
                 for v in vods:
                     vkey = f"{ch['platform']}:{v['id']}:{camp['name']}"
                     if vkey in seen:
                         continue
-                    allowed = allowed_ranges(v, camp.get("games") or [])
-                    if allowed is not None and not allowed:
-                        log.info("skipping %s %s: not one of %s", key, v["title"][:50], camp["games"])
+                    try:
+                        result["new_clips"] += clip_vod(store, camp, ch, v, clips, top, on_status)
+                    except NoPicture as e:
+                        log.warning("skipping a stream: %s", e)
+                        result["errors"].append(f"{key}: skipped '{v['title'][:40]}', it only has sound")
                         continue
-                    on_status(f"finding the best moments in {key}: {v['title'][:50]}")
-                    s = store.settings()
-                    if ch["platform"] == "twitch":       # before spending Gemini requests on it
-                        try:
-                            media_url(v["url"])
-                        except NoPicture as e:
-                            log.warning("skipping a stream: %s", e)
-                            result["errors"].append(f"{key}: skipped '{v['title'][:40]}', it only has sound")
-                            continue
-                    if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick", "youtube"):
-                        moments, chat = scout_moments(store, s["gemini_api_key"], ch, camp, v, clips, top, allowed, on_status)
-                    else:
-                        with tempfile.TemporaryDirectory() as tmp:
-                            moments, chat = pick_moments(ch["platform"], v, clips, top, Path(tmp), allowed)
-                    m3u8 = (v.get("m3u8") or media_url(v["url"])) if moments and ch["platform"] != "youtube" else None
-                    have = {Path(c["src_path"]).name for c in store.clips() if c["campaign"] == camp["name"]}
-                    for i, m in enumerate(moments, 1):
-                        out = clips_dir / f"{ch['platform']}_{v['id']}_{int(m['at'])}.mp4"
-                        if out.name in have:      # an interrupted run already got this one
-                            continue
-                        on_status(f"downloading moment {i}/{len(moments)} from {key}")
-                        start, stop = window(m)
-                        if ch["platform"] == "youtube":   # DASH, not HLS: let yt-dlp cut it
-                            real_start = _ytdlp_section(v["url"], start, stop, out)
-                        else:
-                            real_start = hls_section(m3u8, start, stop, out)
-                        sig = {"z_hype": min(m["score"], 30), "top_chat": top_chat(chat, m["at"]) if chat else []}
-                        meta = {"moment_offset": round(m["at"] - real_start, 2), "signals": sig, "score": m["score"],
-                                "viewer_clips": m["viewer_clips"], "vod": v["url"], "vod_time": round(m["at"], 1),
-                                "vod_title": v["title"]}
-                        if m.get("scout"):     # what the scout saw, in this clip's own time
-                            meta["scout"] = {**m["scout"], "start": round(m["start"] - real_start, 1),
-                                             "peak": round(m["at"] - real_start, 1), "end": round(m["end"] - real_start, 1)}
-                        cid = store.add_clip(camp["name"], str(out), key, "vod", None, meta)
-                        result["new_clips"] += 1 if cid else 0
                     store.mark_vod(vkey)
                     result["vods"] += 1
                 store.set_last_sweep(key, time.time())
             except Exception as e:
                 log.exception("sweep failed for %s", key)
                 result["errors"].append(f"{key}: {type(e).__name__}: {str(e)[:200]}")
+    return result
+
+
+def more(store, campaign: str, want: int = 3, days: float = 14.0, on_status=lambda s: None) -> dict:
+    """"Find more clips": up to `want` new clips for one campaign, newest streams first.
+    Streams already checked give their next-best moments (the scout's notes are cached, so this
+    costs no Gemini requests); streams from further back that were never checked get scouted."""
+    from studio import scan
+    camp = store.campaign(campaign)
+    if not camp:
+        raise ValueError(f"no campaign {campaign!r}")
+    result = {"new_clips": 0, "vods": 0, "errors": []}
+    seen = set(store.seen_vods())
+    found = []
+    for ch in camp["channels"]:
+        key = f"{ch['platform']}:{ch['login']}"
+        try:
+            on_status(f"looking for more in {key}")
+            vods, clips = list_vods(ch, time.time() - days * 86400, set(), camp["name"])
+            found += [(v, ch, clips) for v in vods]
+        except Exception as e:
+            result["errors"].append(f"{key}: {type(e).__name__}: {str(e)[:200]}")
+    for v, ch, clips in sorted(found, key=lambda x: -(x[0].get("created") or 0)):
+        if result["new_clips"] >= want:
+            break
+        key = f"{ch['platform']}:{ch['login']}"
+        vkey = f"{ch['platform']}:{v['id']}:{camp['name']}"
+        done = tuple(clipped_at(store, camp["name"], ch["platform"], v["id"]))
+        try:
+            n = clip_vod(store, camp, ch, v, clips, want - result["new_clips"], on_status, avoid=done,
+                         min_score=scan.MIN_SCORE - 1 if vkey in seen else None)    # checked before: the next-best count too
+        except NoPicture:
+            continue
+        except Exception as e:
+            log.exception("find more failed for %s", v["id"])
+            result["errors"].append(f"{key}: {type(e).__name__}: {str(e)[:200]}")
+            continue
+        result["new_clips"] += n
+        result["vods"] += 1
+        store.mark_vod(vkey)
     return result
 
 

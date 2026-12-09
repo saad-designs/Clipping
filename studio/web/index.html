@@ -378,6 +378,9 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
   .stat .val { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.versions { display: flex; flex-direction: column; gap: 12px; }
+.ver { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: start; }
+.ver video { width: 120px; aspect-ratio: 9/16; background: #000; border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -412,6 +415,7 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-mark" viewBox="0 0 100 100">
       <path style="fill: var(--accent)" fill-rule="evenodd" d="M35.5 21H24a8 8 0 0 0-8 8v37.6a8 8 0 0 0 8 8h11.5v-7.8h-5.6V29h5.6zM21.3 41h3.2v13.4h-3.2z"/>
@@ -430,6 +434,7 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
       <a href="#ready" data-page="ready"><svg class="i"><use href="#i-ready"/></svg>Ready to upload<span class="n" id="n-ready">0</span></a>
       <a href="#posted" data-page="posted"><svg class="i"><use href="#i-posted"/></svg>Posted<span class="n" id="n-posted">0</span></a>
       <a href="#queue" data-page="queue"><svg class="i"><use href="#i-queue"/></svg>Queue<span class="n" id="n-queue">0</span></a>
+      <a href="#problems" data-page="problems"><svg class="i"><use href="#i-alert"/></svg>Problems<span class="n" id="n-problems">0</span></a>
       <div class="nav-sep">Setup</div>
       <a href="#campaigns" data-page="campaigns"><svg class="i"><use href="#i-flag"/></svg>Campaigns</a>
       <a href="#server" data-page="server"><svg class="i"><use href="#i-radio"/></svg>Streamers</a>
@@ -455,6 +460,7 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
 </nav>
 <div class="more" id="more" hidden>
   <a href="#posted"><svg class="i"><use href="#i-posted"/></svg>Posted</a>
+  <a href="#problems"><svg class="i"><use href="#i-alert"/></svg>Problems</a>
   <a href="#campaigns"><svg class="i"><use href="#i-flag"/></svg>Campaigns</a>
   <a href="#server"><svg class="i"><use href="#i-radio"/></svg>Streamers</a>
   <a href="#prefs"><svg class="i"><use href="#i-settings"/></svg>Settings</a>
@@ -578,7 +584,7 @@ async function boot() {
 /* ========================================================================== state + nav */
 let page = "overview", seq = 0, cache = {}, selecting = false;
 const sel = new Set();
-let folder = null, queueTab = "active", editing = null, campaigns = [];
+let folder = null, queueTab = "active", editing = null, campaigns = [], draftCamp = null, draftNotes = [];
 /* #ready  or  #ready/<folder name>: folders get their own address, so Back works */
 function route() {
   const [p, ...rest] = (location.hash || "#overview").slice(1).split("/");
@@ -603,6 +609,8 @@ async function refreshState() {
   checkVersion(s);
   const c = s.counts, inQueue = c.queued + c.editing + c.failed + s.jobs;
   const setN = (id, n, hot) => { const el = $(id); if (!el) return; el.textContent = n; el.classList.toggle("hot", !!hot && n > 0); };
+  const pr = s.problems || { errors: 0, warnings: 0 };
+  setN("#n-problems", pr.errors + pr.warnings, pr.errors > 0);
   setN("#n-review", c.review, true); setN("#n-ready", c.approved); setN("#n-posted", c.posted); setN("#n-queue", inQueue);
   for (const [id, n] of [["#t-review", c.review], ["#t-ready", c.approved]]) { const el = $(id); el.hidden = !n; el.textContent = n; }
   const busy = s.worker && s.worker !== "idle";
@@ -610,7 +618,7 @@ async function refreshState() {
     <div class="row-x" style="margin-top:6px">${icon("spark", "sm")}Director: <b>${{ gemini: "Gemini", ai: "Claude" }[s.director] || "Rules"}</b></div>`;
 }
 const PAGES = { overview: renderOverview, review: renderReview, ready: renderReady, posted: renderPosted, queue: renderQueue,
-                campaigns: renderCampaigns, server: renderServer, prefs: renderPrefs };
+                campaigns: renderCampaigns, server: renderServer, prefs: renderPrefs, problems: renderProblems };
 async function render() {
   const r = route();
   if (r.page !== page || r.folder !== folder) { selecting = false; sel.clear(); }
@@ -816,7 +824,7 @@ function updateSelbar() {
   const bar = $("#selbar");
   if (!selecting || !["review", "ready", "posted"].includes(page)) { bar.hidden = true; return; }
   const n = sel.size, list = cache[page] || [];
-  const acts = { review: `<button class="good sm" data-bulk="approve" ${n ? "" : "disabled"}>${icon("check", "sm")}Approve</button><button class="bad sm" data-bulk="reject" ${n ? "" : "disabled"}>${icon("x", "sm")}Reject</button>`,
+  const acts = { review: `<button class="good sm" data-bulk="approve" ${n ? "" : "disabled"}>${icon("check", "sm")}Approve</button><button class="sm" data-bulk="reedit" ${n ? "" : "disabled"}>${icon("spark", "sm")}Re-edit</button><button class="bad sm" data-bulk="reject" ${n ? "" : "disabled"}>${icon("x", "sm")}Reject</button>`,
                  ready: `<button class="good sm" data-bulk="posted" ${n ? "" : "disabled"}>${icon("check", "sm")}Mark posted</button>`,
                  posted: `<button class="sm" data-bulk="unpost" ${n ? "" : "disabled"}>${icon("undo", "sm")}Back to ready</button>` }[page];
   bar.hidden = false;
@@ -868,12 +876,31 @@ function askReject(n, canReedit) {
   });
 }
 
+function askNotes(n) {
+  return new Promise((resolve) => {
+    const m = $("#modal"); m.hidden = false;
+    const ideas = ["Stronger hook", "No facecam", "Show the screen", "Shorter", "No zooms", "Different caption style"];
+    m.innerHTML = `<div class="card"><div class="card-head" style="margin:0"><h2>Re-edit ${n} clip${n > 1 ? "s" : ""}</h2></div>
+      <p style="margin:0;color:var(--muted)">The same note goes to the director for each clip. Each one is edited again and comes back to Review. The current edits are kept under Versions.</p>
+      <label class="f">What to change <textarea id="bn-notes" rows="4" placeholder="e.g. hooks are too long; no zooms"></textarea></label>
+      <div class="suggest">${ideas.map((t) => `<button type="button" data-bn="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <div class="head-actions"><button class="ghost" data-rx="cancel">Cancel</button><button class="primary" id="bn-go">${icon("spark", "sm")}Send to the director</button></div></div>`;
+    const done = (v) => { m.hidden = true; m.innerHTML = ""; m.onclick = null; resolve(v); };
+    m.onclick = (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.bn) { const t = $("#bn-notes"); t.value = (t.value ? t.value.replace(/\s*$/, ". ") : "") + b.dataset.bn; return t.focus(); }
+      if (b.dataset.rx === "cancel") return done(null);
+      if (b.id === "bn-go") { const v = $("#bn-notes").value.trim(); if (!v) return $("#bn-notes").focus(); done(v); }
+    };
+    setTimeout(() => $("#bn-notes")?.focus(), 30);
+  });
+}
 async function bulk(action, ids, undoable = true, extra = {}) {
   if (!ids.length) return;
   if (action === "download") return exportZip(ids);
   const r = await act(() => api("/api/clips/bulk", { method: "POST", body: { ids, action, ...extra } }));
   if (!r) return;
-  const verb = { approve: "approved", reject: "rejected", posted: "marked posted", unpost: "moved back to ready", restore: "restored" }[action];
+  const verb = { reedit: "sent back to the director", approve: "approved", reject: "rejected", posted: "marked posted", unpost: "moved back to ready", restore: "restored" }[action];
   const undo = { reject: "restore", posted: "unpost", unpost: "posted" }[action];
   const msg = `${r.done.length} clip${r.done.length === 1 ? "" : "s"} ${verb}${r.errors.length ? ` · ${r.errors.length} skipped` : ""}`;
   if (undo && undoable && r.done.length) toast(msg, { action: "Undo", onAction: async () => { await bulk(undo, r.done, false); } });
@@ -914,7 +941,7 @@ function drawInspector() {
     ready: `${perPlatform(c) ? `<div class="wide copyrow3">${copyButtons(c, "primary")}</div>` : copyButtons(c)}<button class="good ${perPlatform(c) ? "wide" : ""}" data-iact="posted">${icon("check", "sm")}Mark posted</button>`,
     posted: `${perPlatform(c) ? `<div class="wide copyrow3">${copyButtons(c)}</div>` : copyButtons(c, " ")}<button class="${perPlatform(c) ? "wide" : ""}" data-iact="unpost">${icon("undo", "sm")}Back to ready</button>`,
   }[kind];
-  const tabs = [["director", "Director", "spark"], ["post", "Post text", "edit"], ["look", "Look", "wand"], ["reedit", "Ask for changes", "refresh"]];
+  const tabs = [["director", "Director", "spark"], ["post", "Post text", "edit"], ["look", "Look", "wand"], ["reedit", "Ask for changes", "refresh"], ["versions", "Versions", "clock"]];
   $("#inspector").innerHTML = `<div class="ins-head">
       <button class="ghost icon" data-iact="close" aria-label="Close">${icon("x")}</button>
       <div class="title"><div class="t">${esc(p.hook?.text || "Clip #" + c.id)}</div><div class="s">${esc(chan(c))} · ${esc(c.campaign)} · ${ins.i + 1} of ${n}</div></div>
@@ -934,6 +961,17 @@ function drawInspector() {
         <div class="tabs" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" data-tab="${k}" aria-selected="${ins.tab === k}">${icon(ic, "sm")}${l}</button>`).join("")}</div>
         <div class="tabpanel" role="tabpanel">${tabPanel(c)}</div>
       </div></div>`;
+  afterTab();
+}
+function afterTab() { if (ins?.tab === "versions") loadVersions(ins.list[ins.i]); }
+async function loadVersions(c) {
+  const box = $("#vlist"); if (!box) return;
+  let vs; try { vs = await api(`/api/clips/${c.id}/versions`); } catch (e) { if (!(e instanceof Gate)) box.textContent = e.message; return; }
+  if (!$("#vlist") || ins?.list[ins.i]?.id !== c.id) return;
+  $("#vlist").innerHTML = vs.length ? `<div class="versions">${vs.map((v) => `<div class="ver"><video src="${media(v.url)}" preload="metadata" controls playsinline></video>
+      <div><b>${esc(v.hook || "No hook")}</b><div style="font-size:12px;color:var(--muted)">${ago(v.at)} · ${secs(v.length)}${v.layout ? " · " + esc(LAYOUTS[v.layout] || v.layout) : ""}</div>
+      <button class="sm" data-iact="usever:${v.n}" style="margin-top:8px">${icon("undo", "sm")}Use this one</button></div></div>`).join("")}</div>`
+    : `<p style="margin:0">No earlier versions. Each time this clip is edited again, the edit before it is kept here.</p>`;
 }
 function tabPanel(c) {
   const p = c.plan || {}, post = p.post || {}, m = c.meta || {};
@@ -975,11 +1013,17 @@ function tabPanel(c) {
         <label class="f">Layout <select id="e-layout">${Object.entries(LAYOUTS).map(([k, v]) => `<option value="${k}" ${k === p.layout ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
       <div class="head-actions"><button class="primary" data-iact="savelook">${icon("refresh", "sm")}Save and re-render</button></div>`;
   }
+  if (ins.tab === "versions") return `<p style="margin:0;color:var(--muted)">Earlier edits of this clip. “Use this one” swaps it back in; the current edit is kept here too.</p><div id="vlist">Loading…</div>`;
   const ideas = ["Stronger hook", "No facecam", "Show the screen", "Start 2s later", "End right after the reaction", "Shorter", "No zooms", "Zoom on her face at the reaction", "Different caption style"];
   return `<p style="margin:0;color:var(--muted)">Tell the director what to change, in plain words. It edits the clip again and it comes back to Review.</p>
     <label class="f">Your notes <textarea id="e-notes" rows="4" placeholder="e.g. the hook gives away the ending; start when she says 'watch this'"></textarea></label>
     <div class="suggest">${ideas.map((t) => `<button type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div>
-    <div class="head-actions"><button class="primary" data-iact="reedit">${icon("spark", "sm")}Send to the director</button></div>`;
+    <div class="head-actions"><button class="primary" data-iact="reedit">${icon("spark", "sm")}Send to the director</button></div>
+    ${m.vod && ins.kind === "review" ? `<h3 style="margin-top:10px">Need more of the moment?</h3>
+      <p style="margin:0;color:var(--muted)">Downloads more of the stream around this clip, then the director edits it again (your notes above go with it).</p>
+      <div class="grid-f"><label class="f">Add before <select id="x-before">${[0, 10, 20, 30, 60, 90].map((n) => `<option value="${n}" ${n === 30 ? "selected" : ""}>${n ? n + " s" : "nothing"}</option>`).join("")}</select></label>
+        <label class="f">Add after <select id="x-after">${[0, 10, 20, 30, 60, 90, 120].map((n) => `<option value="${n}" ${n === 30 ? "selected" : ""}>${n ? n + " s" : "nothing"}</option>`).join("")}</select></label>
+        <div style="align-self:end"><button data-iact="extend">${icon("plus", "sm")}Get more footage</button></div></div>` : ""}`;
 }
 async function inspectorAction(a) {
   if (!ins) return;
@@ -997,7 +1041,24 @@ async function inspectorAction(a) {
   if (a === "download") return download(c.video_url + "&dl=1");
   if (a === "show") return act(() => api(`/api/clips/${id}/show`, { method: "POST" }), "Opened the folder");
   if (a.startsWith("copy:")) { const p = a.slice(5); return copy(captionsOf(c)[p] ?? "", p === "all" ? "Caption copied" : `${PLAT[p][0]} caption copied`); }
-  if (["approve", "reject", "posted", "unpost", "savelook", "reedit"].includes(a)) releaseVideo();
+  if (["approve", "reject", "posted", "unpost", "savelook", "reedit", "extend"].includes(a) || a.startsWith("usever:")) releaseVideo();
+  if (a.startsWith("usever:")) {
+    $$("#vlist video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); });
+    const r = await act(() => api(`/api/clips/${id}/versions/${a.slice(7)}/use`, { method: "POST" }), "Swapped in. The edit you had is under Versions now.");
+    if (r) {
+      ins.tab = "director"; await render();
+      const fresh = (cache[ins.kind] || []).find((x) => x.id === id);
+      if (fresh) ins.list[ins.i] = fresh;
+    }
+    return drawInspector();
+  }
+  if (a === "extend") {
+    const before = +$("#x-before").value, after = +$("#x-after").value;
+    if (!before && !after) return toast("Pick how much to add", { error: true });
+    if (await act(() => api(`/api/clips/${id}/extend`, { method: "POST", body: { before, after, notes: $("#e-notes").value.trim() } })))
+      await advance("Getting more footage. It comes back to Review once it's edited; the old edit stays under Versions.");
+    return;
+  }
   if (a === "approve") { if (await act(() => api(`/api/clips/${id}/approve`, { method: "POST" }))) await advance("Approved: it's in Ready to upload"); else drawInspector(); return; }
   if (a === "reject") {
     const r = await askReject(1, ins.kind === "review");
@@ -1061,7 +1122,7 @@ async function renderQueue(out) {
         <td class="${c.status === "failed" ? "err" : ""}" style="font-size:12.5px;color:${c.status === "failed" ? "var(--bad)" : "var(--muted)"};max-width:460px">
           ${c.status === "editing" && s.current === c.id ? esc(s.worker) : ""}${c.error ? esc(c.error).slice(0, 260) : ""}${c.notes ? `Your notes: ${esc(c.notes)}` : ""}${c.plan?.skip_reason && c.status === "rejected" ? esc(c.plan.skip_reason) : ""}</td>
         <td style="white-space:nowrap;color:var(--muted)">${ago(c.created)}</td>
-        <td>${c.status === "failed" ? `<button class="sm" data-qact="retry">${icon("refresh", "sm")}Try again</button>` : c.status === "rejected" ? `<button class="sm" data-qact="restore">${icon("undo", "sm")}Restore</button>` : ""}</td></tr>`).join("")}
+        <td style="white-space:nowrap">${c.status === "failed" ? `<button class="sm" data-qact="retry">${icon("refresh", "sm")}Try again</button> <button class="sm ghost" data-qact="reject">${icon("x", "sm")}Turn down</button>` : c.status === "rejected" ? `<button class="sm" data-qact="restore">${icon("undo", "sm")}Restore</button>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : empty("queue", { active: "Nothing in progress", failed: "No failures", rejected: "Nothing turned down" }[queueTab],
         { active: "New moments land here while they're being edited.", failed: "Clips that hit an error show up here with the reason.", rejected: "Clips you rejected, or the director skipped, are kept here. You can restore them." }[queueTab])}`;
 }
@@ -1089,7 +1150,7 @@ async function renderCampaigns(out) {
     <div class="camp-grid"><div class="camp-list">
       ${campaigns.map((x) => `<button data-slug="${x.slug}" aria-pressed="${x.slug === editing}"><span class="cn">${esc(x.name)}</span><span class="chip ${x.active ? "good" : ""}">${x.active ? "Active" : "Paused"}</span></button>`).join("")}
       <button data-slug="new" class="newc ${editing === "new" ? "" : "ghost"}" aria-pressed="${editing === "new"}">${icon("plus", "sm")}New campaign</button>
-    </div><div>${campaignForm(editing === "new" ? null : c)}${learned}</div></div>`;
+    </div><div>${editing === "new" ? draftBox() + campaignForm(draftCamp, false) : moreBox(c) + campaignForm(c, true)}${learned}</div></div>`;
 }
 function chanRow(ch = { platform: "twitch", login: "", facecam: "auto" }, i) {
   const fc = Array.isArray(ch.facecam) ? "custom" : ch.facecam || "auto";
@@ -1106,14 +1167,32 @@ function assetRow(c, kind, label, accept) {
   const has = c && c[kind + "_path"];
   return `<div class="asset"><b>${label}</b>
     ${has ? (kind === "logo" ? `<img src="${media(c.logo_url)}" alt="logo">` : `<span class="chip good">Uploaded</span>`) : `<span class="chip">None</span>`}
-    <input type="file" data-kind="${kind}" accept="${accept}" ${c ? "" : "disabled"} aria-label="Upload ${label}">
+    <input type="file" data-kind="${kind}" accept="${accept}" ${c?.slug ? "" : "disabled"} aria-label="Upload ${label}">
     ${has ? `<button type="button" class="sm ghost" data-remove="${kind}">Remove</button>` : ""}</div>`;
 }
-function campaignForm(c) {
+function moreBox(c) {
+  if (!c?.channels?.length) return "";
+  const busy = (cache.state?.worker || "").match(/checking|looking for more|finding the best|downloading moment|director is watching/);
+  return `<div class="card" style="margin-bottom:18px"><div class="card-head"><h2>Find more clips</h2></div>
+    <p style="margin:0 0 12px;color:var(--muted)">Takes the next-best moments from streams already checked (no extra Gemini use), then older streams that were never checked. New clips go through the normal edit and land in Review.</p>
+    <form id="moreform" class="grid-f" data-slug="${esc(c.slug)}">
+      <label class="f">How many <select name="want">${[3, 5, 10].map((n) => `<option>${n}</option>`).join("")}</select></label>
+      <label class="f">From streams of the last <select name="days">${[7, 14, 30, 60].map((d) => `<option value="${d}" ${d === 14 ? "selected" : ""}>${d} days</option>`).join("")}</select></label>
+      <div style="align-self:end"><button class="primary" type="submit" ${busy ? "disabled title=\"Busy checking streams\"" : ""}>${icon("refresh", "sm")}Find more</button></div></form></div>`;
+}
+function draftBox() {
+  return `<div class="card" style="margin-bottom:18px"><div class="card-head"><h2>${icon("spark", "sm")} Fill it in for me</h2></div>
+    <p style="margin:0 0 12px;color:var(--muted)">Paste the campaign link (Content Rewards, Reach…), the brief, or both. Gemini reads it and fills in the form below: name, rules, streamers, hashtags, length. Check it, then save.</p>
+    <form id="dform" style="display:flex;flex-direction:column;gap:12px"><label class="f">Campaign link <input name="url" placeholder="https://contentrewards.com/c/campaigns/…" value="${esc(draftCamp?.url || "")}"></label>
+      <label class="f">Brief or rules <span class="hint">Optional. Content Rewards hides some rules until you join: paste those here.</span><textarea name="text" rows="4"></textarea></label>
+      <div class="head-actions"><button class="primary" type="submit" id="dgo">${icon("spark", "sm")}Fill in the form</button></div></form>
+    ${draftNotes.length ? `<div class="note warn" style="margin-top:12px"><b>Check these before saving</b>${draftNotes.map((n) => `<br>${esc(n)}`).join("")}</div>` : ""}</div>`;
+}
+function campaignForm(c, saved = !!c) {
   const v = (k, d = "") => esc(c?.[k] ?? d);
   const sec = (t, p, body) => `<div class="section"><div class="sh"><h2>${t}</h2>${p ? `<p>${p}</p>` : ""}</div>${body}</div>`;
   return `<form id="cform" class="card form-card">
-    ${sec(c ? esc(c.name) : "New campaign", "", `<div class="grid-f"><label class="f span-2">Campaign name <input name="name" value="${v("name")}" required placeholder="e.g. Energy drink – November"></label>
+    ${sec(saved ? esc(c.name) : "New campaign", "", `<div class="grid-f"><label class="f span-2">Campaign name <input name="name" value="${v("name")}" required placeholder="e.g. Energy drink – November"></label>
       <label class="f">Status <select name="active"><option value="true" ${c?.active !== false ? "selected" : ""}>Active</option><option value="false" ${c?.active === false ? "selected" : ""}>Paused</option></select></label></div>
       <label class="f">Content Rewards link <input name="url" value="${v("url")}" placeholder="https://contentrewards.com/…"></label>
       <label class="f">Campaign brief <span class="hint">Paste everything the campaign says: editing rules, what to show, tone, required text, banned content. The director reads all of it.</span>
@@ -1138,12 +1217,12 @@ function campaignForm(c) {
       <label class="f">Streamer is <select name="pronoun">${[["they", "they (unsure)"], ["she", "she"], ["he", "he"]].map(([k, l]) => `<option value="${k}" ${(c?.pronoun || "they") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="f">Hook title <select name="hook"><option value="true" ${c?.hook !== false ? "selected" : ""}>On</option><option value="false" ${c?.hook === false ? "selected" : ""}>Off</option></select></label>
       <label class="f">Brand colour <input type="color" name="brand_color" value="${v("brand_color", "#E8202A")}"></label></div>`)}
-    ${sec("Files", c ? "Logo, intro, outro and font from the campaign, if it gives you any." : "Save the campaign first, then upload files.",
+    ${sec("Files", saved ? "Logo, intro, outro and font from the campaign, if it gives you any." : "Save the campaign first, then upload files.",
       `${assetRow(c, "logo", "Logo", "image/png,image/webp,image/jpeg")}
       <div class="grid-f"><label class="f">Logo corner <select name="logo_corner">${["top_right", "top_left", "bottom_right", "bottom_left"].map((k) => `<option value="${k}" ${c?.logo_corner === k ? "selected" : ""}>${k.replace("_", " ")}</option>`).join("")}</select></label>
         <label class="f">Logo size <input type="number" step="0.01" min="0.06" max="0.4" name="logo_scale" value="${v("logo_scale", 0.16)}"></label></div>
       ${assetRow(c, "intro", "Intro", "video/*")}${assetRow(c, "outro", "Outro", "video/*")}${assetRow(c, "font", "Font", ".ttf,.otf")}`)}
-    <div class="savebar">${c ? `<button type="button" class="bad" id="cdel" style="margin-right:auto">Delete</button>` : ""}<button class="primary" type="submit">${icon("check", "sm")}Save campaign</button></div>
+    <div class="savebar">${saved ? `<button type="button" class="bad" id="cdel" style="margin-right:auto">Delete</button>` : ""}<button class="primary" type="submit">${icon("check", "sm")}Save campaign</button></div>
   </form>`;
 }
 function readCampaign() {
@@ -1204,11 +1283,23 @@ async function renderSweep(out) {
   out.html = `<div class="page-head"><div><h1>Streamers</h1><p>While Loose Cut is open it checks these streamers every ${w.every_hours} h for streams that ended, has the director watch them, and clips the best moments.</p></div>
     <div class="head-actions"><button id="sweepnow" class="primary" ${busy ? "disabled" : ""}>${icon("refresh", "sm")}Check finished streams now</button></div></div>
     ${busy ? `<div class="pipeline" style="margin-bottom:16px"><span class="dot busy"></span><div class="t">${esc(w.worker)}</div></div>` : ""}
-    ${last.at ? `<div class="note" style="margin-bottom:16px">Last check ${ago(last.at)}: ${last.vods} new stream${last.vods === 1 ? "" : "s"}, ${last.new_clips} clip${last.new_clips === 1 ? "" : "s"} added.${(last.errors || []).length ? `<div style="color:var(--bad);margin-top:6px">${last.errors.map(esc).join("<br>")}</div>` : ""}</div>` : ""}
+    ${last.at ? `<div class="note" style="margin-bottom:16px">${last.more ? `Find more for ${esc(last.more)}` : "Last check"} ${ago(last.at)}: ${last.vods} new stream${last.vods === 1 ? "" : "s"}, ${last.new_clips} clip${last.new_clips === 1 ? "" : "s"} added.${(last.errors || []).length ? `<div style="color:var(--bad);margin-top:6px">${last.errors.map(esc).join("<br>")}</div>` : ""}</div>` : ""}
     ${w.channels.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Streamer</th><th>Platform</th><th>Campaign</th><th>Last checked</th></tr></thead><tbody>
       ${w.channels.map((c) => `<tr><td><div style="display:flex;align-items:center;gap:10px"><span class="dot ${c.active ? "ok" : ""}"></span><b>${esc(c.channel.replace(/^\w+:/, ""))}</b></div></td>
         <td>${esc(c.channel.split(":")[0])}</td><td>${esc(c.campaign)}${c.active ? "" : ` <span class="chip">Paused</span>`}</td><td style="color:var(--muted)">${ago(c.last_checked)}</td></tr>`).join("")}</tbody></table></div>`
       : empty("radio", "No streamers yet", `Add a campaign with streamers in <a href="#campaigns">Campaigns</a>.`)}`;
+}
+
+/* ========================================================================== problems */
+async function renderProblems(out) {
+  const items = await api("/api/problems");
+  const lv = { error: ["bad", "Stops clips"], warn: ["warn", "Needs a look"], info: ["", "Good to know"] };
+  out.html = `<div class="page-head"><div><h1>Problems</h1><p>What's wrong right now, and what to do about it. This page updates by itself.</p></div></div>
+    ${items.length ? `<div class="list card" style="padding:6px 0">${items.map((p) => `<div class="li" style="align-items:flex-start;padding:14px 18px">
+        <span class="chip ${lv[p.level][0]}" style="flex:none">${lv[p.level][1]}</span>
+        <div class="grow"><div class="t">${esc(p.title)}</div><div class="s" style="white-space:normal;margin-top:4px">${esc(p.detail)}</div></div>
+        ${p.link ? `<a class="btn sm" href="${esc(p.link)}">Open ${icon("right", "sm")}</a>` : ""}</div>`).join("")}</div>`
+      : empty("check", "Nothing wrong", "Loose Cut is working normally.")}`;
 }
 
 /* ========================================================================== settings */
@@ -1226,6 +1317,10 @@ async function renderPrefs(out) {
       ${a.password_set ? `<label class="chk"><input type="checkbox" name="others"> Sign out every other browser and phone</label>` : ""}`)}
     <div class="savebar"><button type="button" class="ghost" id="signout2" style="margin-right:auto">${icon("out", "sm")}Sign out here</button><button class="primary" type="submit">${a.password_set ? "Change password" : "Set password"}</button></div>
   </form>
+  <div class="card form-card" id="updcard"><div class="section"><div class="sh"><h2>Updates</h2><p>Get the latest Loose Cut. Your clips, campaigns and settings aren't touched. Loose Cut restarts by itself afterwards; anything being edited starts again.</p></div>
+    <div id="updstate" style="color:var(--muted)">Not checked yet.</div>
+    <div class="head-actions"><button type="button" id="restartbtn" class="ghost" style="margin-right:auto">${icon("refresh", "sm")}Restart Loose Cut</button>
+      <button type="button" id="updcheck">${icon("refresh", "sm")}Check for updates</button><button type="button" id="updgo" class="primary" hidden>${icon("download", "sm")}Install and restart</button></div></div></div>
   <form id="sform" class="card form-card">
     ${sec("Finding moments", "", `<label class="f">How should Loose Cut find moments?
       <select name="find_mode" id="find-mode">
@@ -1266,6 +1361,14 @@ function dataEstimate() {
 }
 
 /* ========================================================================== events */
+function waitForRestart() {
+  let tries = 0;
+  const t = setInterval(async () => {
+    tries++;
+    try { const r = await fetch(BASE + "/api/ping"); if (r.ok && tries > 2) { clearInterval(t); location.reload(); } } catch {}
+    if (tries > 90) clearInterval(t);
+  }, 2000);
+}
 async function signOut() { await api("/api/logout", { method: "POST" }).catch(() => {}); TOKEN = ""; ls.set("studio_token", ""); showGate("login"); }
 document.addEventListener("click", async (e) => {
   const t = e.target;
@@ -1313,6 +1416,10 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.selclose !== undefined) { selecting = false; sel.clear(); return render(); }
   if (b.dataset.selall !== undefined) { const list = cache[page] || []; if (sel.size === list.length) sel.clear(); else list.forEach((c) => sel.add(c.id));
     $$(".tile").forEach((el) => el.classList.toggle("sel", sel.has(+el.dataset.id))); return updateSelbar(); }
+  if (b.dataset.bulk === "reedit") {
+    const notes = await askNotes(sel.size);
+    return notes ? bulk("reedit", [...sel], false, { notes }) : undefined;
+  }
   if (b.dataset.bulk === "reject") {
     const r = await askReject(sel.size, false);
     return r ? bulk("reject", [...sel], true, { tags: r.tags, reason: r.reason }) : undefined;
@@ -1330,12 +1437,34 @@ document.addEventListener("click", async (e) => {
   }
   if (b.dataset.iact) return inspectorAction(b.dataset.iact);
   if (b.dataset.tab) { ins.tab = b.dataset.tab; $$(".tabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.tab === ins.tab)));
-    $(".tabpanel").innerHTML = tabPanel(ins.list[ins.i]); return; }
+    $(".tabpanel").innerHTML = tabPanel(ins.list[ins.i]); afterTab(); return; }
   if (b.dataset.idea) { const n = $("#e-notes"); n.value = (n.value ? n.value.replace(/\s*$/, ". ") : "") + b.dataset.idea; n.focus(); return; }
+  if (b.id === "updcheck") {
+    const st = $("#updstate"); b.disabled = true; st.textContent = "Checking GitHub…";
+    try { const r = await api("/api/update"); b.disabled = false;
+      st.innerHTML = r.behind ? `<b style="color:var(--fg)">${r.behind} update${r.behind > 1 ? "s" : ""} available</b><ul style="margin:6px 0 0;padding-left:18px">${r.changes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+        : `Up to date (version ${esc(r.current)}).`;
+      $("#updgo").hidden = !r.behind;
+    } catch (e) { b.disabled = false; if (!(e instanceof Gate)) st.textContent = e.message; }
+    return;
+  }
+  if (b.id === "updgo") {
+    const st = $("#updstate"); b.disabled = true; $("#updcheck").disabled = true; st.textContent = "Installing… (new packages can take a few minutes)";
+    try { const r = await api("/api/update", { method: "POST" });
+      st.textContent = r.restarting ? "Installed. Restarting: this page reloads by itself in a few seconds." : "Installed. Close the black window and start Loose Cut again.";
+      if (r.restarting) waitForRestart();
+    } catch (e) { b.disabled = false; $("#updcheck").disabled = false; if (!(e instanceof Gate)) st.textContent = e.message; }
+    return;
+  }
+  if (b.id === "restartbtn") {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.innerHTML = `${icon("refresh", "sm")}Click again to restart`; return; }
+    if (await act(() => api("/api/restart", { method: "POST" }), "Restarting…")) waitForRestart();
+    return;
+  }
   if (b.id === "sweepnow") { await act(() => api("/api/sweep", { method: "POST" }), "Checking for finished streams…"); setTimeout(render, 1500); return; }
   if (b.id === "syncnow") { const r = await act(() => api("/api/sync", { method: "POST" })); if (r) toast(r.error ? r.error : `${r.new} new clip(s) added`); return; }
   if (b.dataset.qtab) { queueTab = b.dataset.qtab; return render(); }
-  if (b.dataset.qact) { const id = +b.closest("tr").dataset.id; await act(() => api(`/api/clips/${id}/${b.dataset.qact}`, { method: "POST" }), b.dataset.qact === "retry" ? "Trying again" : "Restored"); refreshState().catch(() => {}); return render(); }
+  if (b.dataset.qact) { const id = +b.closest("tr").dataset.id; await act(() => api(`/api/clips/${id}/${b.dataset.qact}`, { method: "POST" }), ({ retry: "Trying again", reject: "Turned down", restore: "Restored" })[b.dataset.qact]); refreshState().catch(() => {}); return render(); }
   if (b.id === "addtoggle") { const c = $("#addcard"); c.hidden = !c.hidden; if (!c.hidden) $("input[name=url]", c)?.focus(); return; }
   if (page === "campaigns") {
     if (b.dataset.forget) { await act(() => api(`/api/feedback/${b.dataset.forget}`, { method: "DELETE" }), "Forgotten"); return render(); }
@@ -1369,9 +1498,20 @@ document.addEventListener("submit", async (e) => {
     const r = await act(() => api("/api/password", { method: "POST", body: { password: d.pw, sign_out_others: d.others === "on" } }), "Password saved");
     if (r?.token) { TOKEN = r.token; ls.set("studio_token", TOKEN); }
     if (r) render(); return; }
+  if (f.id === "moreform") { e.preventDefault();
+    const d = Object.fromEntries(new FormData(f));
+    if (await act(() => api(`/api/campaigns/${f.dataset.slug}/more`, { method: "POST", body: { want: +d.want, days: +d.days } }), "Looking for more clips. Watch the status at the bottom left.")) refreshState().catch(() => {});
+    return; }
+  if (f.id === "dform") { e.preventDefault();
+    const btn = $("#dgo"); btn.disabled = true; btn.textContent = "Reading the campaign… (up to 2 min if Gemini is busy)";
+    const r = await act(() => api("/api/campaigns/draft", { method: "POST", body: Object.fromEntries(new FormData(f)) }));
+    btn.disabled = false;
+    if (r) { draftNotes = r._notes || []; delete r._notes; draftCamp = r; toast("Filled in. Check it, then save."); render(); }
+    else btn.innerHTML = `${icon("spark", "sm")}Fill in the form`;
+    return; }
   if (f.id === "cform") { e.preventDefault();
     const saved = await act(() => api("/api/campaigns", { method: "POST", body: readCampaign() }), "Campaign saved");
-    if (saved) { editing = saved.slug; render(); } return; }
+    if (saved) { if (editing === "new") { draftCamp = null; draftNotes = []; } editing = saved.slug; render(); } return; }
   if (f.id === "sform") { e.preventDefault();
     const d = Object.fromEntries(new FormData(f)); d.poll_minutes = +d.poll_minutes;
     if (d.max_recording) d.max_recording = +d.max_recording;
@@ -1437,7 +1577,7 @@ const live = () => $("#gate").hidden;
 setInterval(() => live() && refreshState().catch(() => {}), 4000);
 setInterval(() => {
   const quiet = live() && !ins && !selecting && $("#modal").hidden && !document.querySelector("input:focus, textarea:focus, select:focus");
-  if (quiet && ["overview", "review", "queue"].includes(page)) render();
+  if (quiet && ["overview", "review", "queue", "problems"].includes(page)) render();
 }, 15000);
 </script>
 </body>

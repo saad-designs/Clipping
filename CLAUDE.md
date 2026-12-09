@@ -252,6 +252,16 @@ The user wants the dashboard reachable from anywhere: backend stays on the PC, t
 - `Store.relocate()` runs on every start: absolute clip/asset paths saved on the old laptop (`D:\Saad Things\Clipping\...`) are pointed at the same files under the new folder, matched from `studio_data`/`Campaigns` onward. Paths that can't be found are left alone.
 - Run Loose Cut on one laptop only: two copies would clip the same streams and share the Gemini quota.
 
+## 9e. Everything from the dashboard, no Claude needed (Dec 9)
+The user wants to run campaigns and edits without Claude. Added:
+- **New campaign from a link** (`studio/campaign_draft.py`, `POST /api/campaigns/draft`): reads the page (Content Rewards hides the rules until you join; Reach shows them) and/or a pasted brief; Gemini (3.6-flash first, to save the top model) fills name, brief, channels, length, required text, pronoun, games. Channel names are only guessed (and checked on Twitch/YouTube) when the page names none. Game names are corrected to Twitch's spelling via GQL `searchCategories` (`fix_games`, also on every campaign save): "GTA 6" would have blocked every clip.
+- **Find more clips** (campaign page, `POST /api/campaigns/{slug}/more`, `sweep.more`): next-best moments (score 5+) from streams already checked, from the scout's cache (no Gemini use), then older never-checked streams. Moments within 45 s of an existing clip are skipped (`sweep.clipped_at`, from the clip file names). `sweep.clip_vod` is now the one download path for sweeps and "more".
+- **Get more footage** (clip panel → Ask for changes, Review only; `POST /api/clips/{id}/extend`, `worker.extend_clip`): downloads a wider part of the stream into `<name>_long.mp4`, moves `moment_offset`/scout times to the new file's clock, and the director edits it again with a note about the extra footage.
+- **Versions**: every re-render first copies the current edit + plan to `studio_data/versions/<id>/<n>.mp4/.json` (`Worker.keep_version`, skips an identical plan). Clip panel → Versions → "Use this one" swaps it back.
+- **Re-edit many**: Review → Select → Re-edit (bulk action `reedit` with one note).
+- **Updates** (Settings → Updates, `studio/updater.py`): `git fetch` + `git pull --ff-only` on the current branch (the repo is public, no sign-in), pip install when a requirements file changed, then restart. **Restart**: `python -m studio app` is now a supervisor that runs the app as a child (`LOOSECUT_CHILD=1`) and relaunches it on exit code 3 (`/api/restart`, Settings → Restart Loose Cut).
+- **Problems page** (`studio/health.py`, `/api/problems`, badge from `/api/state.problems`): ffmpeg, disk space, missing director key, Gemini waiting, failed clips (with a plain reason), stuck queue, sweep errors, campaigns without streamers, streamers not checked. Failed clips can be turned down from the Queue.
+
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
    - If it's a git checkout: `git fetch origin ccr-8c9d8d98-0303s9 && git checkout ccr-8c9d8d98-0303s9 && git pull`.

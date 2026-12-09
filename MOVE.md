@@ -120,6 +120,12 @@ winget install -e --id Git.Git
 
 ---
 
+## Updates later
+
+Loose Cut → **Settings → Updates → Check for updates**, then **Install and restart**. It gets the newest version from GitHub without touching your clips or settings. You don't need Claude or a terminal for this. Git (Part D) has to be installed for it to work.
+
+---
+
 ## Part E: the old laptop, after the new one works
 
 - Keep the USB copy for a week or two, as a backup.

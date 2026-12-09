@@ -59,6 +59,42 @@ def clip_stem(clip: dict) -> str:
     return f"{chan}_{when}_{clip['id']}"
 
 
+def extend_clip(store: Store, cid: int, before: float, after: float) -> dict:
+    """Download [clip start - before, clip end + after] of the stream into a new source file.
+    Returns the clip's meta, with every time moved to the new file's clock."""
+    from studio import sweep
+    clip = store.clip(cid)
+    meta = dict(clip["meta"] or {})
+    url = meta.get("vod")
+    if not url or meta.get("vod_time") is None:
+        raise ValueError("only clips from finished streams can get more footage")
+    old_start = meta.get("clip_start")
+    if old_start is None:
+        old_start = float(meta["vod_time"]) - float(meta.get("moment_offset") or 0)
+    duration, _ = probe(Path(clip["src_path"]))
+    start, stop = max(0.0, old_start - before), old_start + duration + after
+    src = Path(clip["src_path"])
+    new = src.with_name(src.stem.replace("_long", "") + "_long.mp4")
+    tmp = src.with_name(src.stem + ".new.mp4")
+    if "youtube.com" in url or "youtu.be" in url:
+        real = sweep._ytdlp_section(url, start, stop, tmp)
+    else:
+        real = sweep.hls_section(sweep.media_url(url), start, stop, tmp)
+    if not sweep.has_video(tmp):
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("the download has no picture")
+    shift = old_start - real
+    move_file(tmp, new)
+    store.update_clip(cid, src_path=str(new))
+    meta["moment_offset"] = round(float(meta.get("moment_offset") or 0) + shift, 2)
+    meta["clip_start"] = round(real, 2)
+    if isinstance(meta.get("scout"), dict):
+        meta["scout"] = {**meta["scout"], **{k: round(meta["scout"][k] + shift, 1) for k in ("start", "peak", "end")
+                                             if isinstance(meta["scout"].get(k), (int, float))}}
+    meta.pop("loudness", None)
+    return meta
+
+
 class Worker:
     """Edits queued clips one after another. Finding new moments (the finished-streams check:
     scouting and downloading) runs in its own thread, so clips get edited and reach Review while
@@ -79,6 +115,7 @@ class Worker:
         self._sweep_now = False
         self.director_wait_until = 0.0  # Gemini busy / out of quota: hold editing until then
         self.next_sweep_at = 0.0        # when the next finished-streams check runs
+        self.started_at = time.time()
 
     @property
     def status(self) -> str:
@@ -153,6 +190,26 @@ class Worker:
             self._wake.wait(timeout=10)
             self._wake.clear()
 
+    def find_more(self, campaign: str, want: int = 3, days: float = 14) -> None:
+        """"Find more clips" for one campaign, in the stream-check thread (one at a time)."""
+        if self.sweeping:
+            raise RuntimeError("Loose Cut is already checking streams. Try again when that's done.")
+        from studio import sweep
+
+        def run():
+            try:
+                r = sweep.more(self.store, campaign, want, days,
+                               on_status=lambda m: (setattr(self, "sweep_status", m), self.wake()))
+            except Exception as e:
+                log.exception("find more failed")
+                r = {"new_clips": 0, "vods": 0, "errors": [f"{type(e).__name__}: {e}"]}
+            self.last_sweep = {**r, "at": time.time(), "more": campaign}
+            self.sweep_status = ""
+            self.wake()
+        self.sweep_status = f"looking for more {campaign} clips"
+        self._sweep_thread = threading.Thread(target=run, name="studio-more", daemon=True)
+        self._sweep_thread.start()
+
     def request_sweep(self) -> None:
         self._sweep_now = True
         self.wake()
@@ -202,6 +259,8 @@ class Worker:
 
     # ---- "Add video" jobs -------------------------------------------------------
     def _run_job(self, job: dict) -> None:
+        if job.get("kind") == "extend":
+            return self._extend(job)
         from studio import vod
         camp = self.store.campaign(job["campaign"])
         if not camp:
@@ -224,6 +283,83 @@ class Worker:
         except Exception as e:
             log.exception("add video failed")
             self.last_sync = {**self.last_sync, "job_error": f"{type(e).__name__}: {e}"}
+
+    def _extend(self, job: dict) -> None:
+        """More footage for a clip: download a wider part of the stream and edit it again."""
+        cid = job["id"]
+        try:
+            self.keep_version(self.store.clip(cid))
+            self.status = f"#{cid}: downloading more of the stream"
+            meta = extend_clip(self.store, cid, job.get("before", 0), job.get("after", 0))
+            note = job.get("notes") or ""
+            added = " and ".join(x for x in (f"{job['before']:.0f}s before" if job.get("before") else "",
+                                              f"{job['after']:.0f}s after" if job.get("after") else "") if x)
+            notes = (note + "\n" if note else "") + f"The source now has {added} the old clip: use the extra footage if it helps the story."
+            self.store.update_clip(cid, status="queued", meta=meta, words=None, notes=notes, lock_plan=0, error=None)
+        except Exception as e:
+            log.exception("extending clip #%s failed", cid)
+            self.store.update_clip(cid, status="failed", error=f"Couldn't get more footage: {type(e).__name__}: {str(e)[-300:]}")
+
+    # ---- earlier versions --------------------------------------------------------
+    def keep_version(self, clip: dict) -> None:
+        """Before a clip is rendered again, keep the current video and its plan so the user can go back."""
+        out = Path(clip.get("out_path") or "")
+        if not out.exists() or not clip.get("plan"):
+            return
+        vdir = self.store.root / "versions" / str(clip["id"])
+        vdir.mkdir(parents=True, exist_ok=True)
+        nums = [int(f.stem) for f in vdir.glob("*.json") if f.stem.isdigit()]
+        if nums and json.loads((vdir / f"{max(nums)}.json").read_text(encoding="utf-8")).get("plan") == clip["plan"]:
+            return                    # this exact edit is already kept
+        n = 1 + max(nums, default=0)
+        shutil.copy2(out, vdir / f"{n}.mp4")      # a copy: if the new render fails, the clip still has its video
+        (vdir / f"{n}.json").write_text(json.dumps({"plan": clip["plan"], "at": time.time(), "src_path": clip["src_path"],
+                                                     "meta": clip["meta"], "words": clip["words"]}), encoding="utf-8")
+
+    def versions(self, cid: int) -> list[dict]:
+        vdir = self.store.root / "versions" / str(cid)
+        out = []
+        for f in sorted(vdir.glob("*.json"), key=lambda f: -int(f.stem)) if vdir.exists() else []:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            if f.with_suffix(".mp4").exists():
+                p = d.get("plan") or {}
+                out.append({"n": int(f.stem), "at": d.get("at"), "hook": (p.get("hook") or {}).get("text") or "",
+                            "layout": p.get("layout"), "length": sum(b - a for a, b in p.get("segments") or [p.get("keep") or [0, 0]])})
+        return out
+
+    def use_version(self, cid: int, n: int) -> dict:
+        """Swap an earlier version back in (the current one becomes a version itself)."""
+        clip = self.store.clip(cid)
+        vdir = self.store.root / "versions" / str(cid)
+        video, info = vdir / f"{n}.mp4", vdir / f"{n}.json"
+        if not video.exists() or not info.exists():
+            raise FileNotFoundError("that version is gone")
+        d = json.loads(info.read_text(encoding="utf-8"))
+        camp = self.store.campaign(clip["campaign"]) or {"name": clip["campaign"]}
+        out = Path(clip["out_path"]) if clip.get("out_path") and clip["status"] in ("review", "approved", "posted") \
+            else self.store.output_dir() / safe(camp["name"]) / "review" / f"{clip_stem(clip)}.mp4"
+        tmp = vdir / f"{n}.restoring.mp4"
+        move_file(video, tmp)
+        self.keep_version({**clip, "out_path": str(out)})
+        out.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(10):
+            try:
+                out.unlink(missing_ok=True)
+                break
+            except PermissionError:          # still playing in a browser for a moment
+                time.sleep(0.5)
+        move_file(tmp, out)
+        info.unlink(missing_ok=True)
+        fields = {"plan": d["plan"], "out_path": str(out), "error": None}
+        if d.get("src_path") and Path(d["src_path"]).exists():
+            fields.update(src_path=d["src_path"], meta=d.get("meta") or clip["meta"], words=d.get("words"))
+        if clip["status"] not in ("approved", "posted"):
+            fields["status"] = "review"
+        self.store.update_clip(cid, **fields)
+        if clip["status"] == "approved":
+            from studio.postcopy import caption_file
+            out.with_suffix(".caption.txt").write_text(caption_file(d["plan"], self.store.campaign(clip["campaign"])), encoding="utf-8")
+        return self.store.clip(cid)
 
     # ---- editing one clip --------------------------------------------------------
     def process(self, clip: dict) -> None:
@@ -298,6 +434,8 @@ class Worker:
             out_dir = self.store.output_dir() / safe(camp["name"]) / "review"
             out = out_dir / f"{clip_stem(clip)}.mp4"
 
+
+            self.keep_version(clip)       # a re-edit never throws the old edit away
 
             def render(p):
                 render_mod.render(src, p, out, camp, director.streamer_words(word_objs, p), p.get("facecam") or fc,

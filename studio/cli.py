@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -119,6 +121,24 @@ def cmd_posted(cfg, args) -> None:
         print(f"moved {f.name} to posted/")
 
 
+def _supervise(args) -> None:
+    """`python -m studio app` runs Loose Cut in a child process and starts it again when it asks
+    to restart (exit code 3: after an update from Settings). Any other exit ends it."""
+    first = True
+    while True:
+        cmd = [sys.executable, "-m", "studio", "app", "--data", args.data, "--port", str(args.port)]
+        if args.no_browser or not first:
+            cmd.append("--no-browser")
+        try:
+            code = subprocess.call(cmd, env={**os.environ, "LOOSECUT_CHILD": "1"})
+        except KeyboardInterrupt:
+            return
+        if code != 3:
+            sys.exit(code)
+        first = False
+        print("\n  Restarting Loose Cut...\n", flush=True)
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="studio", description="Clipping studio (laptop side)")
     p.add_argument("--config", default="studio.yaml")
@@ -147,6 +167,8 @@ def main(argv=None) -> None:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
     if args.cmd == "app":
+        if not os.environ.get("LOOSECUT_CHILD"):
+            return _supervise(args)
         from studio.app import main as app_main
         return app_main(args.data, args.port, not args.no_browser)
     cfg = config.load(args.config)

@@ -54,6 +54,23 @@ class Bulk(BaseModel):
     action: str
     tags: list[str] = []
     reason: str = ""
+    notes: str = ""
+
+
+class Draft(BaseModel):
+    url: str = ""
+    text: str = ""
+
+
+class Extend(BaseModel):
+    before: float = 0
+    after: float = 0
+    notes: str = ""
+
+
+class More(BaseModel):
+    want: int = 3
+    days: float = 14
 
 
 class NewPassword(BaseModel):
@@ -185,7 +202,8 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     # ---- status / settings ------------------------------------------------------
     @app.get("/api/state")
     def state():
-        return {"counts": store.counts(), "worker": worker.status, "current": worker.current, "ui_version": ui_version(),
+        from studio import health
+        return {"counts": store.counts(), "worker": worker.status, "problems": health.count(store, worker), "current": worker.current, "ui_version": ui_version(),
                 "last_sync": worker.last_sync, "last_sweep": worker.last_sweep, "jobs": len(worker.jobs),
                 "find_mode": store.settings().get("find_mode", "vods"),
                 "ai": bool(store.settings().get("anthropic_api_key")) and store.settings().get("director") == "ai",
@@ -270,12 +288,39 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     def save_campaign(data: dict):
         from studio.local_watcher import campaign_payload
         before = campaign_payload(store.campaigns())
+        old = store.campaign(data.get("slug") or "") or {}
+        if data.get("games") and data["games"] != old.get("games"):    # "GTA 6" -> "Grand Theft Auto VI"
+            from studio.campaign_draft import fix_games
+            data["games"] = fix_games(data["games"])
         try:
             saved = store.save_campaign(data)
         except ValueError as e:
             raise HTTPException(400, str(e))
         channels_changed(before)        # one-PC mode: the watcher picks up new streamers right away
         return saved
+
+    @app.post("/api/campaigns/draft")
+    def draft_campaign(body: Draft):
+        """Read a campaign link and/or pasted brief and fill in the form (not saved yet)."""
+        from studio import campaign_draft
+        try:
+            return campaign_draft.draft(body.url, body.text, store.settings().get("gemini_api_key") or "")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/campaigns/{slug}/more")
+    def find_more(slug: str, body: More):
+        """More clips for this campaign: next-best moments of checked streams, then older streams."""
+        c = store.campaign(slug)
+        if not c:
+            raise HTTPException(404, "no such campaign")
+        if not c["channels"]:
+            raise HTTPException(400, "This campaign has no streamers yet.")
+        try:
+            worker.find_more(c["name"], max(1, min(body.want, 20)), max(1, min(body.days, 60)))
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True}
 
     @app.delete("/api/campaigns/{slug}")
     def delete_campaign(slug: str):
@@ -400,6 +445,13 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
                     if c["status"] != "approved":
                         raise ValueError("not approved yet")
                     worker.posted(cid)
+                elif body.action == "reedit":
+                    if c["status"] not in ("review", "rejected", "failed"):
+                        raise ValueError("only clips in review (or turned down) can be re-edited")
+                    if not body.notes.strip():
+                        raise ValueError("write what to change")
+                    store.add_feedback(c, "reedit", body.tags, body.notes)
+                    store.update_clip(cid, status="queued", notes=body.notes.strip(), lock_plan=0, error=None)
                 elif body.action == "unpost":
                     if c["status"] != "posted":
                         raise ValueError("not posted")
@@ -536,6 +588,44 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         worker.wake()
         return store.clip(cid)
 
+    @app.post("/api/clips/{cid}/extend")
+    def extend(cid: int, body: Extend):
+        """More footage before and/or after the clip, from the stream; then the director edits it again."""
+        c = get_clip(cid)
+        if not (c.get("meta") or {}).get("vod"):
+            raise HTTPException(400, "Only clips from finished streams can get more footage.")
+        if c["status"] in ("approved", "posted"):
+            raise HTTPException(409, "Move it back to Review first.")
+        before, after = max(0.0, min(body.before, 180)), max(0.0, min(body.after, 180))
+        if not before and not after:
+            raise HTTPException(400, "Pick how much to add.")
+        if body.notes.strip():
+            store.add_feedback(c, "reedit", [], body.notes)
+        store.update_clip(cid, status="queued", error="Getting more footage from the stream…")
+        worker.add_job({"kind": "extend", "id": cid, "before": before, "after": after, "notes": body.notes.strip(),
+                        "label": f"more footage for #{cid}", "campaign": c["campaign"]})
+        return store.clip(cid)
+
+    @app.get("/api/clips/{cid}/versions")
+    def versions(cid: int):
+        get_clip(cid)
+        return [{**v, "url": auth.sign(f"/api/clips/{cid}/versions/{v['n']}/video")} for v in worker.versions(cid)]
+
+    @app.get("/api/clips/{cid}/versions/{n}/video")
+    def version_video(cid: int, n: int):
+        p = store.root / "versions" / str(cid) / f"{n}.mp4"
+        if not p.exists():
+            raise HTTPException(404, "that version is gone")
+        return FileResponse(p, media_type="video/mp4")
+
+    @app.post("/api/clips/{cid}/versions/{n}/use")
+    def use_version(cid: int, n: int):
+        get_clip(cid)
+        try:
+            return worker.use_version(cid, n)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+
     @app.post("/api/clips/{cid}/retry")
     def retry(cid: int):
         get_clip(cid)
@@ -594,6 +684,42 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         except OSError as e:
             raise HTTPException(500, str(e))
         return {"ok": True, "path": str(p)}
+
+    # ---- updates + health -------------------------------------------------------
+    def restart_soon() -> None:
+        threading.Timer(1.5, lambda: os._exit(3)).start()       # the supervisor starts it again
+
+    @app.get("/api/update")
+    def update_check():
+        from studio import updater
+        try:
+            return {**updater.check(), "can_restart": bool(os.environ.get("LOOSECUT_CHILD"))}
+        except (updater.UpdateError, OSError, subprocess.SubprocessError) as e:
+            raise HTTPException(502, str(e))
+
+    @app.post("/api/update")
+    def update_apply():
+        from studio import updater
+        try:
+            r = updater.apply()
+        except (updater.UpdateError, OSError, subprocess.SubprocessError) as e:
+            raise HTTPException(502, str(e))
+        if r["updated"] and os.environ.get("LOOSECUT_CHILD"):
+            restart_soon()
+            r["restarting"] = True
+        return r
+
+    @app.post("/api/restart")
+    def restart():
+        if not os.environ.get("LOOSECUT_CHILD"):
+            raise HTTPException(409, "Close the black Loose Cut window and start it again.")
+        restart_soon()
+        return {"ok": True}
+
+    @app.get("/api/problems")
+    def problems():
+        from studio import health
+        return health.problems(store, worker)
 
     # ---- adding videos by hand -------------------------------------------------
     @app.post("/api/ingest")
