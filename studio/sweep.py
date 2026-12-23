@@ -431,6 +431,8 @@ def clip_vod(store, camp: dict, ch: dict, v: dict, clips: list, top: int, on_sta
         meta = {"moment_offset": round(m["at"] - real_start, 2), "signals": sig, "score": m["score"],
                 "viewer_clips": m["viewer_clips"], "vod": v["url"], "vod_time": round(m["at"], 1),
                 "vod_title": v["title"], "clip_start": round(real_start, 2)}
+        if supplied:
+            meta["names"] = footage.names_in(" | ".join(str(x.get("what") or "") for x in moments))
         if m.get("scout"):     # what the scout saw, in this clip's own time
             meta["scout"] = {**m["scout"], "start": round(m["start"] - real_start, 1),
                              "peak": round(m["at"] - real_start, 1), "end": round(m["end"] - real_start, 1)}

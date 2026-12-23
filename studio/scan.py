@@ -25,6 +25,7 @@ from studio import gemini_director as gd
 log = logging.getLogger("scan")
 
 CHUNK = 1200.0       # seconds of stream per request (~8 MB at the tiny size: under the 20 MB inline limit)
+MAX_BYTES = 10_000_000   # a slow connection can't get more than this up before the request times out
 MIN_SCORE = 6        # the scout's score a moment needs before we download it in full quality
 OVERLAP = 45.0       # pieces overlap so a moment on the boundary isn't cut in half
 LOW_FORMAT = "160p/worst[height>=140][vcodec!=none]/worst[vcodec!=none]"
@@ -78,16 +79,18 @@ def low_url(page_url: str) -> str:
     return media_url(page_url, LOW_FORMAT)
 
 
-def tiny(src: Path, start: float | None = None, length: float | None = None, width: int = 256) -> bytes:
+def tiny(src: Path, start: float | None = None, length: float | None = None, width: int = 256, fps: int = 2,
+         crf: int = 34) -> bytes:
     """Smallest copy the model can still read: 256 px, 2 fps, mono 32 kbps audio. ~1 MB/min.
     `start`/`length`: take just that part of `src` (YouTube: pieces of one local low-res file)."""
     cut = ([] if start is None else ["-ss", f"{start:.2f}"]) + ([] if length is None else ["-t", f"{length:.2f}"])
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "t.mp4"
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *cut, "-i", str(src), "-vf", f"scale={width}:-2,fps=2",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "34", "-c:a", "aac", "-b:a", "32k", "-ac", "1",
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *cut, "-i", str(src), "-vf", f"scale={width}:-2,fps={fps}",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-c:a", "aac", "-b:a", "32k", "-ac", "1",
                         "-movflags", "+faststart", str(out)], check=True, capture_output=True, timeout=600)
-        return out.read_bytes()
+        data = out.read_bytes()
+    return data if len(data) <= MAX_BYTES or crf >= 42 else tiny(src, start, length, width, fps, crf + 3)     # sport compresses badly
 
 
 YT_LOW = "160+139/269+233/bv*[height<=240]+ba/worst"      # 144p video + 48 kbps audio: ~1 MB a minute
@@ -176,7 +179,7 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
             if reel:
                 src = footage.download(store, v, on_status)
                 on_status(f"director is watching {v['title'][:50]}")
-                real_a, video = a, tiny(src, a, b - a, width=360)      # big enough to read the score
+                real_a, video = a, tiny(src, a, b - a, width=320, fps=1)      # big enough to read the score
             elif youtube:
                 youtube_low(v["url"], low)
                 real_a, video = a, tiny(low, a, b - a)

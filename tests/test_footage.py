@@ -100,6 +100,7 @@ def test_sweep_cuts_the_scouts_moments_from_the_reel(store, clipro, reel, monkey
     assert asked["system"] is scan.REEL_SYSTEM and "Hawks vs. 76ers" in asked["prompt"] and asked["size"] > 1000
     c = store.clips()[0]
     assert c["channel"] == "footage:hawks-vs-76ers" and Path(c["src_path"]).exists()
+    assert footage.names_in("Victor Wembanyama (#1, Spurs) dunks | Dylan Harper finds Victor Wembanyama") == ["Victor Wembanyama", "Dylan Harper"]
     assert c["meta"]["vod_title"].startswith("Hawks") and c["meta"]["scout"]["what"] == "dunk"
     assert not list((store.root / "footage").glob("*.mp4"))              # the big copy is gone
     assert sweep.sweep(store)["vods"] == 0                               # and the game isn't done twice

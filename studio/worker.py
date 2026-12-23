@@ -391,7 +391,7 @@ class Worker:
             if not words and has_audio:      # empty = nothing said, or whisper failed last time: try again
                 self.status = f"#{cid}: transcribing"
                 ws, lang = transcribe.transcribe_full(src, transcribe.best_model(s.get("whisper_model") or "small", camp.get("language")),
-                                                      camp.get("language") or s.get("language"), hint=meta.get("vod_title") or "") \
+                                                      camp.get("language") or s.get("language"), hint=". ".join([meta["vod_title"], ", ".join(meta["names"])]) if meta.get("names") else "") \
                     if has_audio else ([], None)
                 words = [[round(w.start, 2), round(w.end, 2), w.text] for w in ws]
                 meta["language"] = lang

@@ -143,6 +143,11 @@ def reels(store, camp: dict) -> tuple[list[dict], list[str]]:
     return out, errors
 
 
+def names_in(text: str) -> list[str]:
+    """Player and team names in the scout's notes: whisper spells names right when it's told to expect them."""
+    return list(dict.fromkeys(re.findall(r"[A-ZÀ-Ý][\w'’-]+(?: [A-ZÀ-Ý][\w'’-]+)+", text)))[:25]
+
+
 def _same_game(a: dict, b: dict) -> bool:
     """Same teams and about the same length. The wide and the vertical version can differ by some seconds;
     two reels of the same shape have to match closely (the teams may simply have met twice)."""
