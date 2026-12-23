@@ -107,6 +107,16 @@ def test_sweep_cuts_the_scouts_moments_from_the_reel(store, clipro, reel, monkey
     assert sweep.sweep(store)["vods"] == 0                               # and the game isn't done twice
 
 
+def test_busy_gemini_is_not_an_error(store, clipro, monkeypatch):
+    store.save_campaign(camp(footage=[link(3)]))
+
+    def busy(*a, **k):
+        raise gemini_director.DirectorWait("busy", 0)
+    monkeypatch.setattr(sweep, "clip_vod", busy)
+    assert sweep.sweep(store) == {"new_clips": 0, "vods": 0, "errors": []}
+    assert store.seen_vods() == []                                       # tried again at the next check
+
+
 def test_cut_is_exact(reel, tmp_path):
     out = tmp_path / "cut.mp4"
     assert footage.cut(reel, 7.3, 15.3, out) == 7.3

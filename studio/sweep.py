@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shared.hype_tokens import is_noise
-from studio import footage, vod
+from studio import footage, gemini_director, vod
 from watcher import audio
 from watcher.scorer import phrase
 
@@ -457,6 +457,8 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
                 result["new_clips"] += clip_vod(store, camp, v["channel"], v, [], top, on_status)
                 store.mark_vod(footage.key(v["id"], camp))
                 result["vods"] += 1
+        except gemini_director.DirectorWait as e:       # the reel stays on disk and is scouted at the next check
+            log.info("%s: next game waits for Gemini: %s", camp["name"], str(e)[:160])
         except Exception as e:
             log.exception("supplied footage failed for %s", camp["name"])
             result["errors"].append(f"{camp['name']}: {type(e).__name__}: {str(e)[:200]}")
