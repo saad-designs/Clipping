@@ -20,6 +20,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -66,14 +67,16 @@ def hls_section(m3u8_url: str, start: float, end: float, out: Path) -> float:
         variant = next(l for l in text.splitlines() if l and not l.startswith("#"))
         m3u8_url = urllib.parse.urljoin(m3u8_url, variant)
         text = get(m3u8_url).decode("utf-8", "replace")
-    t, dur, picked = 0.0, None, []
+    t, dur, init, picked = 0.0, None, None, []
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("#EXTINF:"):
             dur = float(line[8:].split(",")[0])
+        elif line.startswith("#EXT-X-MAP:"):     # newer streams: .mp4 pieces that only play behind this header
+            init = urllib.parse.urljoin(m3u8_url, line.split('URI="', 1)[1].split('"', 1)[0])
         elif line and not line.startswith("#") and dur is not None:
             if t + dur > start and t < end:
-                picked.append((t, urllib.parse.urljoin(m3u8_url, line)))
+                picked.append((t, urllib.parse.urljoin(m3u8_url, line), init))
             t += dur
             dur = None
             if t >= end:
@@ -81,19 +84,38 @@ def hls_section(m3u8_url: str, start: float, end: float, out: Path) -> float:
     if not picked:
         raise ValueError(f"no segments between {start:.0f}s and {end:.0f}s")
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        files = []
-        for i, (_, url) in enumerate(picked):
-            f = Path(tmp) / f"{i:05d}.ts"
-            f.write_bytes(get(url))
-            files.append(f)
-        lst = Path(tmp) / "list.txt"
-        lst.write_text("".join(f"file '{f.as_posix()}'\n" for f in files))
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-                            "-i", str(lst), "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", str(out)],
+
+    def join(args: list[str], dest: Path, extra: list[str]) -> None:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args, "-c", "copy", *extra, str(dest)],
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"joining segments failed: {r.stderr[-300:]}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        with ThreadPoolExecutor(4) as ex:
+            data = ex.map(get, [url for _, url, _ in picked])
+            files, last = [], None
+            for i, ((_, _, header), piece) in enumerate(zip(picked, data)):
+                if header is None:
+                    files.append(Path(tmp) / f"{i:05d}.ts")
+                    files[-1].write_bytes(piece)
+                    continue
+                if header != last:               # pieces with the same header are one file, simply put after each other
+                    files.append(Path(tmp) / f"{i:05d}.mp4")
+                    files[-1].write_bytes(get(header))
+                    last = header
+                with files[-1].open("ab") as f:
+                    f.write(piece)
+        if len(files) == 1:
+            join(["-i", str(files[0])], out, ["-movflags", "+faststart"])
+        else:
+            for k, f in enumerate(files):
+                if f.suffix == ".mp4":           # each its own clock, starting at 0, before they are joined
+                    files[k] = f.with_name(f"c{f.name}")
+                    join(["-i", str(f)], files[k], [])
+            lst = Path(tmp) / "list.txt"
+            lst.write_text("".join(f"file '{f.as_posix()}'\n" for f in files))
+            join(["-f", "concat", "-safe", "0", "-i", str(lst)], out, ["-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"])
     if not has_video(out):       # an audio-only download would look fine until the edit fails
         out.unlink(missing_ok=True)
         raise RuntimeError("the download has sound but no picture; it will be tried again")

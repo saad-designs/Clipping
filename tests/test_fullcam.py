@@ -66,3 +66,20 @@ def test_slideshow_has_one_second_per_picture(tmp_path):
     f.write_bytes(fullcam.slideshow([np.full((124, 220, 3), i * 20, np.uint8) for i in range(6)]))
     d = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout
     assert abs(float(d) - 6) < 0.1
+
+
+def test_hls_section_joins_mp4_pieces_behind_their_header(tmp_path):
+    """Newer Twitch streams: .mp4 pieces that only play behind the header the playlist names."""
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=12", "-f", "lavfi", "-i", "sine=d=12",
+                    "-c:v", "libx264", "-g", "20", "-bf", "0", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_segment_type", "fmp4",
+                    "-hls_fmp4_init_filename", "init.mp4", str(tmp_path / "i.m3u8")], check=True, cwd=tmp_path)
+    from studio import sweep
+    out = tmp_path / "o" / "x.mp4"
+    assert abs(sweep.hls_section((tmp_path / "i.m3u8").as_uri(), 5, 9, out) - 4) < 0.1
+    got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=start_time,duration", "-of", "csv=p=0", str(out)],
+                         capture_output=True, text=True).stdout.split()
+    assert len(got) == 2
+    for line in got:
+        start, dur = map(float, line.split(",")[:2])
+        assert start < 0.15 and 5.8 < dur < 6.3
