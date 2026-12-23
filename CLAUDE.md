@@ -271,7 +271,7 @@ The user wants approved clips posted without doing it by hand. TikTok and YouTub
 - Campaign fields: `platforms`, `accounts`, `post_hours`, `submit_minutes`, `paid_label` (TikTok only: the services offer no such label for YouTube, and for Instagram only Zernio with a Facebook login). A caption missing `required_text` isn't posted.
 - Posting page: on/off, links to hand in to the campaign (with the time left), failed, scheduled, in line, API keys.
 - Buffer's free plan allows about 1,000 requests a month per account: accounts are cached, and "is it live?" is asked once for all due posts. Don't add polling.
-- Tested against fake servers built from the docs. **Not yet run with real Buffer/Zernio keys.**
+- Buffer is linked (loose.cut on Instagram, TikTok, YouTube) and assigned to Foltyn and Gabby; Lauren needs her own account, so she stays by hand. Upload, create and delete were checked on real Buffer with private drafts on all three platforms. **No live post has gone out yet; Zernio isn't connected and is only tested against a fake server.**
 
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
