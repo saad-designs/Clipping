@@ -163,10 +163,10 @@ def game_slug(title: str) -> str:
 
 
 def next_reels(store, camp: dict, seen: set) -> tuple[list[dict], list[str]]:
-    """The one reel to clip now, or none: all done, or enough clips are waiting already."""
+    """The one reel to clip now, or none: all done, or enough clips are waiting already (approved ones still in line to be posted count)."""
     if not camp.get("footage"):
         return [], []
-    waiting = sum(1 for c in store.clips("queued,editing,review", limit=5000) if c["campaign"] == camp["name"])
+    waiting = sum(1 for c in store.clips("queued,editing,review,approved", limit=5000) if c["campaign"] == camp["name"])
     if waiting >= BACKLOG:
         return [], []
     found, errors = reels(store, camp)
