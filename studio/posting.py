@@ -6,7 +6,8 @@ Each clip gets one row per platform its campaign posts on (table `posts`):
                                                                  -> failed
 
 Clips are handed to Buffer/Zernio up to 12 hours ahead, so posts still go out while this PC is
-off. A clip + platform has only one row and an unclear answer is looked up before anything is
+off. When a campaign in line wants its links soon after posting, clips are only handed over
+minutes ahead: with the PC off nobody could hand the link in and the views wouldn't pay. A clip + platform has only one row and an unclear answer is looked up before anything is
 sent again, so nothing is posted twice. Which account a campaign uses is only ever picked by the
 user: a clip never goes to an account that wasn't chosen for its campaign.
 """
@@ -25,6 +26,7 @@ from studio.post_services import PLATFORMS, Busy, PostError, services
 log = logging.getLogger("posting")
 
 AHEAD = 12 * 3600               # hand clips to the service this long before they go out
+SOON = 15 * 60                  # ... but only this long when links have a hand-in limit
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
 CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
@@ -50,6 +52,11 @@ def guess_platforms(camp: dict) -> list[str]:
         if found:
             return found
     return []
+
+
+def submit_minutes(camp: dict) -> int:
+    """How soon after posting the link must be handed in; 0 = no limit. Content Rewards: always 30."""
+    return int(camp.get("submit_minutes") or 0) or (30 if re.search(r"(^|[/.])contentrewards\.com", camp.get("url") or "") else 0)
 
 
 def hours_ok(camp: dict, ts: float) -> bool:
@@ -172,8 +179,9 @@ class Poster:
             used.setdefault(g["account"], []).append(g["due"])
             if g["status"] != "posted":
                 waiting[g["account"]] = waiting.get(g["account"], 0) + 1
+        ahead = SOON if any(submit_minutes(camps[r["campaign"]]) for r in rows) else AHEAD
         slot = now + LEAD
-        while slot <= now + AHEAD:
+        while slot <= now + ahead:
             near = [g["due"] for g in given if abs(slot - g["due"]) < every - 1]
             if near:
                 slot = max(near) + every
@@ -387,7 +395,7 @@ class Poster:
         now, out = time.time(), []
         for r in self.rows("status!='posted' OR posted_at>? ORDER BY COALESCE(due, 9e12), created, id", (now - 14 * 86400,)):
             clip, camp = self.store.clip(r["clip_id"]) or {}, camps.get(r["campaign"]) or {}
-            mins = camp.get("submit_minutes") or 0
+            mins = submit_minutes(camp)
             out.append({k: r[k] for k in ("id", "clip_id", "campaign", "platform", "status", "due", "url", "error", "posted_at", "submitted_at")}
                        | {"account": (accounts.get(r["account"]) or {}).get("name") or "account not connected",
                           "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",

@@ -129,6 +129,21 @@ class PlanTests(Base):
         self.p.tick()
         self.assertLessEqual(max(r["due"] for r in self.p.rows("due IS NOT NULL")), time.time() + posting.AHEAD + 5)
 
+    def test_links_with_a_time_limit_only_go_out_while_the_pc_is_on(self):
+        m = posting.submit_minutes
+        self.assertEqual([m({"url": "https://contentrewards.com/c/campaigns/1"}), m({"url": "https://reachclipping.com/x"}),
+                          m({"submit_minutes": 45, "url": "https://www.contentrewards.com/c"}), m({"url": "https://notcontentrewards.com"})], [30, 0, 45, 0])
+        self.camp(url="https://contentrewards.com/c/campaigns/1")
+        for _ in range(4):
+            self.clip()
+        self.p.tick()
+        self.assertEqual(len(self.buffer.made), 1)
+        self.p.tick()                                     # the next one waits for its own turn
+        self.assertEqual(len(self.buffer.made), 1)
+        self.assertLessEqual(self.p.rows("due IS NOT NULL")[0]["due"], time.time() + posting.SOON + 5)
+        self.p.tick(time.time() + 1800)
+        self.assertEqual(len(self.buffer.made), 2)
+
     def test_posting_hours_and_a_gap_left_by_them_is_used(self):
         for h, t, ok in (([9, 17], 12, True), ([9, 17], 17, False), ([22, 4], 23, True), ([22, 4], 3, True), ([22, 4], 12, False), (None, 3, True)):
             ts = time.mktime((2026, 12, 23, t, 5, 0, 0, 0, -1))
