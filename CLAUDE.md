@@ -302,6 +302,14 @@ Reach's YourRAGE campaign ($10,000 pool, until 22 January) bans split screen: he
 - State Dec 23: only the Twitch channel is set up (his YouTube is already edited video). loose.cut picked on all three, `auto_submit` on (the user confirmed the requirements). X is allowed too, but posting there is by hand.
 - The Samsung campaign was set up and dropped the same day; its clips and files are deleted, nothing was posted.
 
+## 9j. Moving to Modal, so it runs with the PC off (decided Dec 24, not built yet)
+The user can't keep a second PC on and won't pay for a server, but now has a virtual card. Modal's Starter plan gives $30 of computing a month; it must stay at $0 out of pocket.
+- **Spend limit:** Modal's default lets it charge the card beyond the credits. Nothing may be deployed until the user has set the spend limit (Settings -> Usage & Billing) to $0, or the lowest it takes.
+- **Plan:** the whole Studio in ONE container (`min_containers=1`, `max_containers=1`), with a small CPU request and a higher limit: Modal bills whichever is higher, the request or actual use, so it's cheap while idle (estimate: about $10 a month) and still fast enough to edit. Containers can be stopped and restarted at any time, so the database is worked on locally and saved to the Volume, always before a post is handed over.
+- **One home only:** once it runs on Modal, Loose Cut on the PC must be off (double posts, shared Gemini quota).
+- **Links:** Content Rewards needs the user's own Chrome. PC on: the add-on hands them in. PC off: an alert on the phone and the user does it within 30 minutes. Never put their Content Rewards login on Modal.
+- **Test first:** Twitch, clipro.tv, Gemini and Buffer all have to answer from Modal's addresses.
+
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
    - If it's a git checkout: `git fetch origin ccr-8c9d8d98-0303s9 && git checkout ccr-8c9d8d98-0303s9 && git pull`.
