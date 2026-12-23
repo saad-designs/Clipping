@@ -181,7 +181,10 @@ def draft(url: str = "", pasted: str = "", key: str = "", lookup: bool = True) -
                 out["channels"].append({"platform": c["platform"], "login": login if c["platform"] == "youtube" else login.lower(), "facecam": "auto"})
                 have.add((c["platform"], login.lower()))
         if g.get("platforms"):
-            notes.append("Post on: " + ", ".join(g["platforms"]) + ".")
+            notes.append("Post on: " + ", ".join(g["platforms"]) + ". Pick your account for each one under Posting.")
+            said = " ".join(g["platforms"]).lower()
+            out["platforms"] = [p for p, w in (("instagram", ("instagram", "reel")), ("youtube", ("youtube", "shorts")), ("tiktok", ("tiktok", "tik tok")))
+                                if any(x in said for x in w)]
         notes += [f"Not on the page: {m}" for m in g.get("missing") or []]
         if lookup and not out["channels"]:      # guess from the name only when the page names no channel
             for h in list(dict.fromkeys(x.strip().lstrip("@").lower() for x in g.get("handles") or [] if x.strip()))[:4]:

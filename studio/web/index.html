@@ -432,6 +432,7 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
       <div class="nav-sep">Clips</div>
       <a href="#review" data-page="review"><svg class="i"><use href="#i-review"/></svg>Review<span class="n" id="n-review">0</span></a>
       <a href="#ready" data-page="ready"><svg class="i"><use href="#i-ready"/></svg>Ready to upload<span class="n" id="n-ready">0</span></a>
+      <a href="#posting" data-page="posting"><svg class="i"><use href="#i-clock"/></svg>Posting<span class="n" id="n-posting">0</span></a>
       <a href="#posted" data-page="posted"><svg class="i"><use href="#i-posted"/></svg>Posted<span class="n" id="n-posted">0</span></a>
       <a href="#queue" data-page="queue"><svg class="i"><use href="#i-queue"/></svg>Queue<span class="n" id="n-queue">0</span></a>
       <a href="#problems" data-page="problems"><svg class="i"><use href="#i-alert"/></svg>Problems<span class="n" id="n-problems">0</span></a>
@@ -459,6 +460,7 @@ pre.log { white-space: pre-wrap; font: 12px var(--font-data); background: var(--
   <button type="button" id="morebtn" aria-expanded="false"><svg class="i"><use href="#i-more"/></svg>More</button>
 </nav>
 <div class="more" id="more" hidden>
+  <a href="#posting"><svg class="i"><use href="#i-clock"/></svg>Posting</a>
   <a href="#posted"><svg class="i"><use href="#i-posted"/></svg>Posted</a>
   <a href="#problems"><svg class="i"><use href="#i-alert"/></svg>Problems</a>
   <a href="#campaigns"><svg class="i"><use href="#i-flag"/></svg>Campaigns</a>
@@ -611,14 +613,14 @@ async function refreshState() {
   const setN = (id, n, hot) => { const el = $(id); if (!el) return; el.textContent = n; el.classList.toggle("hot", !!hot && n > 0); };
   const pr = s.problems || { errors: 0, warnings: 0 };
   setN("#n-problems", pr.errors + pr.warnings, pr.errors > 0);
-  setN("#n-review", c.review, true); setN("#n-ready", c.approved); setN("#n-posted", c.posted); setN("#n-queue", inQueue);
+  setN("#n-review", c.review, true); setN("#n-ready", c.approved); setN("#n-posted", c.posted); setN("#n-queue", inQueue); setN("#n-posting", s.posting?.to_submit || 0, true); notifyLinks(s.posting?.to_submit || 0);
   for (const [id, n] of [["#t-review", c.review], ["#t-ready", c.approved]]) { const el = $(id); el.hidden = !n; el.textContent = n; }
   const busy = s.worker && s.worker !== "idle";
   $("#status").innerHTML = `<div class="row-x"><span class="dot ${busy ? "busy" : "ok"}"></span><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${busy ? esc(s.worker) : "Idle"}</b></div>
     <div class="row-x" style="margin-top:6px">${icon("spark", "sm")}Director: <b>${{ gemini: "Gemini", ai: "Claude" }[s.director] || "Rules"}</b></div>`;
 }
 const PAGES = { overview: renderOverview, review: renderReview, ready: renderReady, posted: renderPosted, queue: renderQueue,
-                campaigns: renderCampaigns, server: renderServer, prefs: renderPrefs, problems: renderProblems };
+                campaigns: renderCampaigns, server: renderServer, prefs: renderPrefs, problems: renderProblems, posting: renderPosting };
 async function render() {
   const r = route();
   if (r.page !== page || r.folder !== folder) { selecting = false; sel.clear(); }
@@ -1134,6 +1136,7 @@ async function renderCampaigns(out) {
   if (!editing) editing = campaigns[0]?.slug || "new";
   const c = campaigns.find((x) => x.slug === editing) || null;
   const s = cache.state || {};
+  cache.posting = await api("/api/posting");
   const fb = c ? await api(`/api/campaigns/${c.slug}/feedback`) : [];
   const learned = c ? `<div class="card" style="margin-top:18px"><div class="card-head"><h2>What Loose Cut learned from your reviews</h2>
       <span class="chip">${fb.length} note${fb.length === 1 ? "" : "s"}</span></div>
@@ -1211,6 +1214,15 @@ function campaignForm(c, saved = !!c) {
       <div class="f" style="gap:8px"><span style="font-size:12.5px;font-weight:600;color:var(--fg-2)">Tag on the first line, per platform <span class="hint" style="font-weight:400;color:var(--muted)">For campaigns that want a different @ on each app. Fill these in and every clip gets its own caption for each platform, with that tag as the first line.</span></span>
         <div class="grid-f">${Object.entries(PLAT).map(([k, [l]]) => `<label class="f">${l} <input name="ptag_${k}" value="${esc(c?.platform_tags?.[k] || "")}" placeholder="@handle"></label>`).join("")}</div></div>
       <label class="f">Not allowed <input name="banned" value="${v("banned")}" placeholder="e.g. no swearing in captions, no competitor logos"></label>`)}
+    ${sec("Posting", `Where approved clips go. An account is only used for this campaign if you pick it here. Connect accounts under <a href="#posting">Posting</a>.`, `<div class="grid-f">${Object.entries(PLAT).map(([k, [l]]) => {
+        const accs = (cache.posting?.accounts || []).filter((a) => a.platform === k), cur = c?.accounts?.[k] || "";
+        const on = c?.platforms ? c.platforms.includes(k) : (cache.posting?.campaigns || []).find((x) => x.slug === c?.slug)?.platforms.includes(k);
+        return `<div class="f"><label class="chk"><input type="checkbox" name="plat_${k}" ${on ? "checked" : ""}> ${l}</label>
+          <select name="acc_${k}" aria-label="${l} account"><option value="">By hand (no account)</option>${accs.map((a) => `<option value="${esc(a.id)}" ${a.id === cur ? "selected" : ""}>${esc(a.name)}</option>`).join("")}${cur && !accs.some((a) => a.id === cur) ? `<option value="${esc(cur)}" selected>Not connected any more</option>` : ""}</select></div>`; }).join("")}</div>
+      <div class="grid-f">${["from", "to"].map((w, i) => `<label class="f">${i ? "Until" : "Post only from"} <select name="hours_${w}"><option value="">Any time</option>${[...Array(24).keys()].map((h) => `<option value="${h}" ${c?.post_hours?.[i] === h ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select></label>`).join("")}
+        <label class="f">Hand in links within (min) <input type="number" name="submit_minutes" min="0" value="${v("submit_minutes", 0)}"></label></div>
+      <p style="margin:0;color:var(--muted);font-size:12.5px">Hours are this PC's clock. If the campaign wants links soon after posting, pick hours when you're awake.</p>
+      <label class="chk"><input type="checkbox" name="paid_label" ${c?.paid_label !== false ? "checked" : ""}> TikTok “Paid partnership” label (TikTok requires it on content you're paid for)</label>`)}
     ${sec("Style", "Leave on “director decides” for clips that don't all look the same.", `<div class="grid-f">
       <label class="f">Layout <select name="layout"><option value="">Director decides</option>${Object.entries(LAYOUTS).map(([k, l]) => `<option value="${k}" ${c?.layout === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="f">Caption style <select name="caption_style"><option value="">Director varies it</option>${Object.entries(STYLES).map(([k, l]) => `<option value="${k}" ${c?.caption_style === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -1238,6 +1250,9 @@ function readCampaign() {
     required_text: String(fd.get("required_text") || "").split(/\s+/).filter(Boolean), cta: fd.get("cta"), banned: fd.get("banned"),
     layout: fd.get("layout") || null, caption_style: fd.get("caption_style") || null, hook: fd.get("hook") === "true", pronoun: fd.get("pronoun") || "they",
     brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale"),
+    platforms: Object.keys(PLAT).filter((k) => fd.get("plat_" + k)), accounts: Object.fromEntries(Object.keys(PLAT).map((k) => [k, fd.get("acc_" + k)]).filter(([, v]) => v)),
+    post_hours: fd.get("hours_from") !== "" && fd.get("hours_to") !== "" ? [+fd.get("hours_from"), +fd.get("hours_to")] : null,
+    submit_minutes: +fd.get("submit_minutes") || 0, paid_label: !!fd.get("paid_label"),
     platform_tags: Object.fromEntries(Object.keys(PLAT).map((k) => [k, String(fd.get("ptag_" + k) || "").trim()]).filter(([, v]) => v)) };
 }
 function openPicker(row) {
@@ -1288,6 +1303,72 @@ async function renderSweep(out) {
       ${w.channels.map((c) => `<tr><td><div style="display:flex;align-items:center;gap:10px"><span class="dot ${c.active ? "ok" : ""}"></span><b>${esc(c.channel.replace(/^\w+:/, ""))}</b></div></td>
         <td>${esc(c.channel.split(":")[0])}</td><td>${esc(c.campaign)}${c.active ? "" : ` <span class="chip">Paused</span>`}</td><td style="color:var(--muted)">${ago(c.last_checked)}</td></tr>`).join("")}</tbody></table></div>`
       : empty("radio", "No streamers yet", `Add a campaign with streamers in <a href="#campaigns">Campaigns</a>.`)}`;
+}
+
+/* ========================================================================== posting */
+let lastLinks = null;
+function notifyLinks(n) {        // a clip went live: its link has to be handed in to the campaign
+  if (lastLinks !== null && n > lastLinks && window.Notification?.permission === "granted")
+    new Notification("A clip is live", { body: "Hand in its link to the campaign: open Posting in Loose Cut." });
+  lastLinks = n;
+}
+const dayTime = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+async function renderPosting(out) {
+  const [p, s] = await Promise.all([api("/api/posting"), api("/api/settings")]); cache.posting = p;
+  const by = (f) => p.posts.filter(f), now = Date.now() / 1000;
+  const links = by((x) => x.status === "posted" && !x.submitted_at), failed = by((x) => x.status === "failed");
+  const next = by((x) => ["sent", "sending"].includes(x.status)), wait = by((x) => x.status === "waiting"), done = by((x) => x.status === "posted" && x.submitted_at).reverse();
+  const row = (x, right, extra = "") => `<div class="li" data-pid="${x.id}"><span class="chip" title="${PLAT[x.platform][0]}">${PLAT[x.platform][1]}</span>
+    <div class="grow"><div class="t">${esc(x.hook || "Clip #" + x.clip_id)}</div><div class="s" style="white-space:normal">${esc(x.campaign)} · ${esc(x.account)}${extra}</div></div>${right}</div>`;
+  const card = (t, n, sub, body) => `<div class="card" style="margin-top:18px"><div class="card-head"><h2>${t}</h2><span class="chip">${n}</span></div>${sub ? `<p style="margin:0 0 10px;color:var(--muted)">${sub}</p>` : ""}${body}</div>`;
+  const late = (x) => { if (!x.submit_by) return ""; const m = Math.round((x.submit_by - now) / 60); return ` · <b style="color:var(--${m > 10 ? "warn" : "bad"})">${m > 0 ? `hand in within ${m} min` : "the hand-in time is over"}</b>`; };
+  const ready = p.campaigns.some((c) => Object.keys(c.accounts).length);
+  out.html = `<div class="page-head"><div><h1>Posting</h1><p>${p.on ? `<b style="color:var(--fg)">On.</b> One approved clip goes out every ${p.every} min, taking turns between your accounts. They're scheduled up to 12 hours ahead, so they go out even if this PC is off.` : "Off. Approved clips wait in Ready to upload."}${p.status ? `<br>Right now: ${esc(p.status)}` : ""}</p></div>
+      <div class="head-actions">${p.on ? `<button id="post-off" class="bad">${icon("x", "sm")}Stop and cancel scheduled posts</button>` : `<button id="post-on" class="primary" ${ready ? "" : "disabled title=\"Connect accounts and pick them for a campaign first\""}>${icon("play", "sm")}Turn on automatic posting</button>`}</div></div>
+    ${p.paused.map((x) => `<div class="note warn" style="margin-bottom:10px"><b>${x.service === "buffer" ? "Buffer" : "Zernio"} is on hold until ${clock(x.until)}</b><br>${esc(x.why)}. It goes on by itself.</div>`).join("")}
+    <div class="card"><div class="card-head"><h2>Campaigns</h2></div><div class="list">${p.campaigns.map((c) => `<div class="li"><div class="grow"><div class="t">${esc(c.name)}</div>
+      <div class="s" style="white-space:normal">${c.platforms.length ? c.platforms.map((k) => c.accounts[k] ? `${PLAT[k][0]}: ${esc(c.accounts[k])}` : `<b style="color:var(--warn)">${PLAT[k][0]}: no account picked, stays by hand</b>`).join(" · ") : "No platforms set"}</div></div>
+      <button class="sm" data-setcamp="${esc(c.slug)}">Set up</button></div>`).join("") || "No active campaigns."}</div></div>
+    ${links.length ? card("Hand in these links", links.length, "These clips are live. Paste each link into the campaign's page, then press Handed in.", `<div class="list">${links.map((x) => row(x, `<div class="head-actions">
+        ${x.url ? `<button class="sm" data-plink="${esc(x.url)}">${icon("copy", "sm")}Copy link</button><a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : `<span class="chip">Link not known yet</span>`}
+        ${/^https?:/.test(x.submit_url) ? `<a class="btn sm" href="${esc(x.submit_url)}" target="_blank" rel="noopener noreferrer">Campaign page</a>` : ""}
+        <button class="sm good" data-pact="submitted">${icon("check", "sm")}Handed in</button></div>`, ` · live ${ago(x.posted_at)}${late(x)}`)).join("")}</div>
+        ${window.Notification?.permission === "default" ? `<button class="sm" id="post-notify" style="margin-top:12px">Notify me on this PC when a clip goes live</button>` : ""}`) : ""}
+    ${failed.length ? card("Didn't go out", failed.length, "", `<div class="list">${failed.map((x) => row(x, `<button class="sm" data-pact="retry">${icon("refresh", "sm")}Try again</button>`, `<br><span style="color:var(--bad)">${esc(x.error)}</span>`)).join("")}</div>`) : ""}
+    ${next.length ? card("Scheduled", next.length, "Changing, rejecting or marking one of these posted cancels its scheduled post.", `<div class="list">${next.map((x) => row(x, `<span class="chip info">${x.status === "sending" ? "Being handed over" : dayTime(x.due)}</span>`, x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>`) : ""}
+    ${wait.length ? card("In line", wait.length, p.on ? "" : "These go out once posting is on: oldest first, taking turns between accounts.", `<div class="list">${wait.slice(0, 30).map((x) => row(x, "", x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>${wait.length > 30 ? `<p style="margin:10px 0 0;color:var(--muted)">and ${wait.length - 30} more</p>` : ""}`) : ""}
+    ${done.length ? card("Live, link handed in (last 14 days)", done.length, "", `<div class="list">${done.map((x) => row(x, x.url ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : "", ` · ${ago(x.posted_at)}`)).join("")}</div>`) : ""}
+    <form id="postform" class="card form-card" style="margin-top:18px">
+      <div class="section"><div class="sh"><h2>Accounts and pace</h2><p>TikTok and YouTube only let approved services post publicly, so clips go through Buffer (3 accounts free) and Zernio (2 accounts free). Make an account there, connect your social accounts on their website, then paste each API key here. Never paste it anywhere else.</p></div>
+      <div class="grid-f"><label class="f">Buffer API key <span class="hint"><a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener noreferrer">Get it on Buffer</a>. Give it access to account, posts and assets.</span><input name="buffer_api_key" value="${esc(s.buffer_api_key)}" autocomplete="off"></label>
+        <label class="f">Zernio API key <span class="hint"><a href="https://zernio.com" target="_blank" rel="noopener noreferrer">Get it on Zernio</a>, under API keys.</span><input name="zernio_api_key" value="${esc(s.zernio_api_key)}" autocomplete="off"></label></div>
+      <div class="grid-f"><label class="f">One clip every <select name="post_every_minutes">${[30, 45, 60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m == s.post_every_minutes ? "selected" : ""}>${m < 60 ? m + " min" : m / 60 + " h"} (${Math.floor(1440 / m)} a day in total)</option>`).join("")}</select></label>
+        <label class="f">At most per account in 24 h <span class="hint">TikTok allows about 15 through these services.</span><input type="number" name="post_per_account_day" min="1" max="100" value="${esc(s.post_per_account_day)}"></label></div>
+      <div class="list">${p.accounts.map((a) => `<div class="li"><span class="dot ${a.problem ? "" : "ok"}"></span><div class="grow"><div class="t">${esc(a.name)}</div><div class="s" style="white-space:normal">${PLAT[a.platform][0]} on ${a.service === "buffer" ? "Buffer" : "Zernio"}${a.problem ? ` · <span style="color:var(--bad)">${esc(a.problem)}</span>` : ""}</div></div></div>`).join("") || `<p style="margin:0;color:var(--muted)">No accounts yet.</p>`}</div></div>
+      <div class="savebar"><button type="button" id="post-accounts" class="ghost" style="margin-right:auto" ${p.keys.buffer || p.keys.zernio ? "" : "disabled"}>${icon("refresh", "sm")}Refresh accounts</button><button class="primary" type="submit">${icon("check", "sm")}Save</button></div></form>`;
+}
+function confirmPosting() {
+  const p = cache.posting, n = p.posts.filter((x) => x.status === "waiting").length;
+  return new Promise((resolve) => {
+    const m = $("#modal"); m.hidden = false;
+    m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="Turn on automatic posting"><div class="card-head" style="margin:0"><h2>Turn on automatic posting?</h2></div>
+      <p style="margin:0">${n} post${n === 1 ? " is" : "s are"} in line now, and the first goes out in about 10 minutes. From now on, <b>every clip you approve is posted publicly</b> without asking again:</p>
+      <ul style="margin:0;padding-left:18px">${p.campaigns.filter((c) => Object.keys(c.accounts).length).map((c) => `<li>${esc(c.name)}: ${Object.entries(c.accounts).map(([k, a]) => `${esc(a)} (${PLAT[k][0]})`).join(", ")}</li>`).join("")}</ul>
+      <p style="margin:0;color:var(--muted)">On TikTok, comments, duets and stitches are allowed, and by approving a clip you confirm you've watched it and agree to post it (TikTok requires this, along with its <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener noreferrer">Music Usage Confirmation</a>).</p>
+      <div class="head-actions"><button class="ghost" data-rx="cancel">Cancel</button><button class="primary" data-rx="go">Turn on</button></div></div>`;
+    m.onclick = (e) => { const b = e.target.closest("[data-rx]"); if (!b) return; m.hidden = true; m.innerHTML = ""; m.onclick = null; resolve(b.dataset.rx === "go"); };
+  });
+}
+async function postingClick(b) {
+  if (b.id === "post-on") { if (await confirmPosting()) await act(() => api("/api/posting/on", { method: "POST" }), "Automatic posting is on"); return render(); }
+  if (b.id === "post-off") { b.disabled = true; const r = await act(() => api("/api/posting/off", { method: "POST" }));
+    if (r) toast(r.errors.length ? `Off, but not everything could be cancelled: ${r.errors[0]}` : `Off. ${r.cancelled} scheduled clip${r.cancelled === 1 ? "" : "s"} cancelled.`, { error: r.errors.length > 0 }); return render(); }
+  if (b.id === "post-accounts") { b.disabled = true; const r = await act(() => api("/api/posting/accounts", { method: "POST" }));
+    if (r) toast(r.errors.length ? r.errors.join(" · ") : `${r.accounts.length} account${r.accounts.length === 1 ? "" : "s"} connected`, { error: r.errors.length > 0 }); return render(); }
+  if (b.id === "post-notify") { await Notification.requestPermission(); return render(); }
+  if (b.dataset.plink) return copy(b.dataset.plink, "Link copied");
+  if (b.dataset.setcamp) { editing = b.dataset.setcamp; location.hash = "#campaigns"; return; }
+  if (b.dataset.pact) { await act(() => api("/api/posting/row", { method: "POST", body: { id: +b.closest("[data-pid]").dataset.pid, action: b.dataset.pact } })); refreshState().catch(() => {}); return render(); }
 }
 
 /* ========================================================================== problems */
@@ -1461,6 +1542,7 @@ document.addEventListener("click", async (e) => {
     if (await act(() => api("/api/restart", { method: "POST" }), "Restarting…")) waitForRestart();
     return;
   }
+  if (page === "posting") { const r = postingClick(b); if (b.id || b.dataset.plink || b.dataset.setcamp || b.dataset.pact) return r; }
   if (b.id === "sweepnow") { await act(() => api("/api/sweep", { method: "POST" }), "Checking for finished streams…"); setTimeout(render, 1500); return; }
   if (b.id === "syncnow") { const r = await act(() => api("/api/sync", { method: "POST" })); if (r) toast(r.error ? r.error : `${r.new} new clip(s) added`); return; }
   if (b.dataset.qtab) { queueTab = b.dataset.qtab; return render(); }
@@ -1512,6 +1594,12 @@ document.addEventListener("submit", async (e) => {
   if (f.id === "cform") { e.preventDefault();
     const saved = await act(() => api("/api/campaigns", { method: "POST", body: readCampaign() }), "Campaign saved");
     if (saved) { if (editing === "new") { draftCamp = null; draftNotes = []; } editing = saved.slug; render(); } return; }
+  if (f.id === "postform") { e.preventDefault();
+    if (await act(() => api("/api/settings", { method: "PUT", body: Object.fromEntries(new FormData(f)) }), "Saved")) {
+      const r = await act(() => api("/api/posting/accounts", { method: "POST" }));
+      if (r?.errors.length) toast(r.errors.join(" · "), { error: true });
+    }
+    document.activeElement?.blur(); return render(); }
   if (f.id === "sform") { e.preventDefault();
     const d = Object.fromEntries(new FormData(f)); d.poll_minutes = +d.poll_minutes;
     if (d.max_recording) d.max_recording = +d.max_recording;
@@ -1577,7 +1665,7 @@ const live = () => $("#gate").hidden;
 setInterval(() => live() && refreshState().catch(() => {}), 4000);
 setInterval(() => {
   const quiet = live() && !ins && !selecting && $("#modal").hidden && !document.querySelector("input:focus, textarea:focus, select:focus");
-  if (quiet && ["overview", "review", "queue", "problems"].includes(page)) render();
+  if (quiet && ["overview", "review", "queue", "problems", "posting"].includes(page)) render();
 }, 15000);
 </script>
 </body>

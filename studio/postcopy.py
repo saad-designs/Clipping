@@ -38,6 +38,23 @@ def captions(plan: dict | None, campaign: dict | None) -> dict[str, str]:
     return out
 
 
+def for_platform(plan: dict | None, campaign: dict | None, platform: str) -> tuple[str, str]:
+    """(title, text) for automatic posting. YouTube has a separate title; the others only a caption."""
+    caps = captions(plan, campaign)
+    text = caps.get(platform) or caps.get("all") or ""
+    if platform == "youtube":
+        title, cap, _ = base_parts(plan)
+        hook = ((plan or {}).get("hook") or {}).get("text") or ""
+        clean = lambda s: re.sub(r"[<>]", "", s)
+        title = clean(_strip(title, list(((campaign or {}).get("platform_tags") or {}).values())) or hook or cap.split("\n")[0] or "Clip")
+        return (title if len(title) <= 100 else title[:99].rsplit(" ", 1)[0] + "…"), clean(text)[:5000]
+    if len(text) > 2200:
+        raise_len = len(text) - 2200
+        title, cap, tags = base_parts(plan)
+        text = text.replace(cap, cap[:max(0, len(cap) - raise_len - 1)] + "…", 1) if len(cap) > raise_len else text[:2200]
+    return "", text
+
+
 def caption_file(plan: dict | None, campaign: dict | None) -> str:
     """What goes in the .caption.txt next to the video (and in the zip)."""
     caps = captions(plan, campaign)

@@ -262,6 +262,17 @@ The user wants to run campaigns and edits without Claude. Added:
 - **Updates** (Settings → Updates, `studio/updater.py`): `git fetch` + `git pull --ff-only` on the current branch (the repo is public, no sign-in), pip install when a requirements file changed, then restart. **Restart**: `python -m studio app` is now a supervisor that runs the app as a child (`LOOSECUT_CHILD=1`) and relaunches it on exit code 3 (`/api/restart`, Settings → Restart Loose Cut).
 - **Problems page** (`studio/health.py`, `/api/problems`, badge from `/api/state.problems`): ffmpeg, disk space, missing director key, Gemini waiting, failed clips (with a plain reason), stuck queue, sweep errors, campaigns without streamers, streamers not checked. Failed clips can be turned down from the Queue.
 
+## 9f. Automatic posting (Dec 23)
+The user wants approved clips posted without doing it by hand. TikTok and YouTube keep posts from an unaudited home-made app private, so clips go through **Buffer** (free: 3 accounts, 10 waiting posts each) and **Zernio** (free: 2 accounts). User's choices: both services, post only after Approve, one clip every 30 min over all accounts (48 a day in total).
+- `studio/post_services.py`: the two APIs (same methods). `studio/posting.py`: `Poster`, its own thread, table `posts` (one row per clip + platform: waiting -> sending -> sent -> posted/failed). Hands clips over up to 12 h ahead, so posts go out while the PC is off. At most 15 per account in 24 h (TikTok's cap through these services).
+- **Never twice:** after an unclear answer the row stays `sending` and is looked up (Buffer: by time + text; Zernio: same Idempotency-Key) before anything is sent again.
+- **Never the wrong account:** campaign `accounts` is only ever filled in by the user. `platforms` None = read from the brief (`guess_platforms`). A platform without an account stays by hand.
+- Rejecting, editing or marking a clip posted first cancels its scheduled post (`take_back`); if that fails the action is refused.
+- Campaign fields: `platforms`, `accounts`, `post_hours`, `submit_minutes`, `paid_label` (TikTok only: the services offer no such label for YouTube, and for Instagram only Zernio with a Facebook login). A caption missing `required_text` isn't posted.
+- Posting page: on/off, links to hand in to the campaign (with the time left), failed, scheduled, in line, API keys.
+- Buffer's free plan allows about 1,000 requests a month per account: accounts are cached, and "is it live?" is asked once for all due posts. Don't add polling.
+- Tested against fake servers built from the docs. **Not yet run with real Buffer/Zernio keys.**
+
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
    - If it's a git checkout: `git fetch origin ccr-8c9d8d98-0303s9 && git checkout ccr-8c9d8d98-0303s9 && git pull`.

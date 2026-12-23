@@ -18,6 +18,10 @@ SETTING_DEFAULTS = {
     "sweep_hours": 2, "sweep_days": 3,   # vods mode: check every N hours; look back N days the first time
     "local_watcher": False, "local_token": "", "twitch_client_id": "", "twitch_client_secret": "",
     "max_recording": 3, "quality": "720p",
+    # automatic posting (studio/posting.py)
+    "posting_on": False, "buffer_api_key": "", "zernio_api_key": "",
+    "post_every_minutes": 30, "post_per_account_day": 15,      # one clip every N minutes over all accounts; most per account in 24 h
+    "posting_accounts": [], "posting_accounts_at": 0,          # last answer from Buffer/Zernio
 }
 
 CAMPAIGN_DEFAULTS = {
@@ -26,6 +30,11 @@ CAMPAIGN_DEFAULTS = {
     "layout": None, "caption_style": None, "hook": True, "brand_color": "#E8202A",
     "clips_per_stream": 5,
     "platform_tags": {},                 # {"instagram": "@x", "youtube": "@y", "tiktok": "@z"}: first line, per platform
+    "platforms": None,                   # where clips get posted: ["instagram", "tiktok", ...]; None = read from the brief
+    "accounts": {},                      # which account per platform: {"instagram": "buffer:<id>"}. Only the user picks these
+    "post_hours": None,                  # only post between these hours: [9, 23]; None = any time
+    "submit_minutes": 0,                 # links must be handed in within N minutes of posting; 0 = no limit
+    "paid_label": True,                  # TikTok's "Paid partnership" label
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they
     "games": [],                         # only clip these games (Twitch category / stream title); [] = any
     "logo_path": None, "logo_corner": None, "logo_scale": 0.16, "logo_opacity": 0.92,
@@ -59,6 +68,21 @@ CREATE INDEX IF NOT EXISTS idx_clips_status ON clips(status, updated);
 CREATE TABLE IF NOT EXISTS seen_vods (key TEXT PRIMARY KEY, at REAL NOT NULL);       -- streams already clipped
 CREATE TABLE IF NOT EXISTS sweeps (channel TEXT PRIMARY KEY, at REAL NOT NULL);      -- last check per streamer
 CREATE UNIQUE INDEX IF NOT EXISTS idx_clips_moment ON clips(moment_id, campaign) WHERE moment_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS posts (                     -- automatic posting: one row per clip and platform
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clip_id INTEGER NOT NULL,
+    campaign TEXT NOT NULL,
+    platform TEXT NOT NULL,                   -- instagram | youtube | tiktok
+    account TEXT NOT NULL,                    -- buffer:<id> | zernio:<id>
+    status TEXT NOT NULL DEFAULT 'waiting',   -- waiting | sending | sent | posted | failed
+    due REAL,                                 -- when it goes out
+    service_id TEXT, request TEXT, key TEXT,  -- the post on the service, and what was sent
+    url TEXT, error TEXT,
+    tries INTEGER NOT NULL DEFAULT 0, checks INTEGER NOT NULL DEFAULT 0, retry_at REAL,
+    posted_at REAL, submitted_at REAL,        -- live since; link handed in to the campaign
+    created REAL NOT NULL, updated REAL NOT NULL,
+    UNIQUE (clip_id, platform)
+);
 CREATE TABLE IF NOT EXISTS feedback (                  -- what the user said about clips: the scout and director learn from it
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     campaign TEXT NOT NULL,
@@ -178,6 +202,7 @@ class Store:
                     chans.append({"platform": plat, "login": login if plat == "youtube" else login.lower(),
                                   "facecam": ch.get("facecam") or "auto"})   # auto | none | [x,y,w,h]
             c["channels"] = chans
+            c["accounts"] = {k: v for k, v in (c.get("accounts") or {}).items() if v}
             d = self.campaign_dir(c["slug"])
             d.mkdir(parents=True, exist_ok=True)
             (d / "campaign.json").write_text(json.dumps(c, indent=2, ensure_ascii=False), encoding="utf-8")

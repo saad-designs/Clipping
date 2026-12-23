@@ -1,0 +1,429 @@
+"""Automatic posting: approved clips go out one at a time, every 30 minutes, rotating over the accounts.
+
+Each clip gets one row per platform its campaign posts on (table `posts`):
+
+    waiting -> sending -> sent (the service has it, with a time) -> posted (live, with its link)
+                                                                 -> failed
+
+Clips are handed to Buffer/Zernio up to 12 hours ahead, so posts still go out while this PC is
+off. A clip + platform has only one row and an unclear answer is looked up before anything is
+sent again, so nothing is posted twice. Which account a campaign uses is only ever picked by the
+user: a clip never goes to an account that wasn't chosen for its campaign.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from pathlib import Path
+
+from studio import postcopy
+from studio.post_services import PLATFORMS, Busy, PostError, services
+
+log = logging.getLogger("posting")
+
+AHEAD = 12 * 3600               # hand clips to the service this long before they go out
+LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
+MAX_TRIES = 6
+CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
+
+
+def platforms_of(camp: dict) -> list[str]:
+    """Where this campaign's clips go: what's set on the campaign, else what its brief says."""
+    if camp.get("platforms") is not None:
+        return [p for p in PLATFORMS if p in camp["platforms"]]
+    return guess_platforms(camp)
+
+
+def guess_platforms(camp: dict) -> list[str]:
+    tags = [p for p in PLATFORMS if (camp.get("platform_tags") or {}).get(p)]
+    if tags:
+        return tags
+    names = {"instagram": r"instagram|\breels\b", "youtube": r"youtube shorts|\byt shorts|\bshorts\b", "tiktok": r"tik ?tok"}
+    lines = (camp.get("brief") or "").splitlines()
+    only = [ln for ln in lines if re.search(r"\bonly\b", ln, re.I) and any(re.search(p, ln, re.I) for p in names.values())]
+    post = [ln for ln in lines if re.search(r"\bpost|upload|platform", ln, re.I)]
+    for group in (only, post):
+        found = [p for p in PLATFORMS if any(re.search(names[p], ln, re.I) for ln in group)]
+        if found:
+            return found
+    return []
+
+
+def hours_ok(camp: dict, ts: float) -> bool:
+    """Inside the campaign's posting hours (this PC's clock)? [22, 4] runs past midnight."""
+    h = camp.get("post_hours")
+    if not h or h[0] == h[1]:
+        return True
+    now = time.localtime(ts).tm_hour
+    return h[0] <= now < h[1] if h[0] < h[1] else now >= h[0] or now < h[1]
+
+
+class Poster:
+    def __init__(self, store, worker):
+        self.store, self.worker = store, worker
+        self.lock = threading.RLock()          # one change to the posts table's plans at a time
+        self.status = ""
+        self.pause: dict[str, tuple[float, str]] = {}       # service -> (until, why)
+        self._stop, self._wake = threading.Event(), threading.Event()
+
+    # ---- control ----------------------------------------------------------------
+    def start(self) -> None:
+        threading.Thread(target=self._loop, name="studio-posting", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.tick()
+            except Exception:
+                log.exception("posting")
+            self.status = ""
+            self._wake.wait(timeout=60)
+            self._wake.clear()
+
+    # ---- rows -------------------------------------------------------------------
+    def rows(self, where: str = "1", args: tuple = ()) -> list[dict]:
+        with self.store.lock:
+            return [dict(r) for r in self.store.db.execute(f"SELECT * FROM posts WHERE {where}", args)]
+
+    def row(self, pid: int) -> dict | None:
+        return next(iter(self.rows("id=?", (pid,))), None)
+
+    def update(self, pid: int, **f) -> None:
+        f["updated"] = time.time()
+        with self.store.lock:
+            self.store.db.execute(f"UPDATE posts SET {', '.join(k + '=?' for k in f)} WHERE id=?", (*f.values(), pid))
+            self.store.db.commit()
+
+    # ---- accounts ----------------------------------------------------------------
+    def accounts(self) -> list[dict]:
+        return self.store.settings().get("posting_accounts") or []
+
+    def refresh_accounts(self) -> dict:
+        """Ask both services which accounts are connected. Kept in the database: Buffer's free plan
+        allows few requests. A service that can't be reached keeps its last known accounts."""
+        s = self.store.settings()
+        old, out, errors = s.get("posting_accounts") or [], [], []
+        for name, svc in services(s).items():
+            try:
+                out += svc.accounts()
+            except (Busy, PostError) as e:
+                errors.append(f"{svc.label}: {e}")
+                out += [a for a in old if a["service"] == name]
+        self.store.save_settings({"posting_accounts": out, "posting_accounts_at": time.time()})
+        return {"accounts": out, "errors": errors}
+
+    # ---- the plan -----------------------------------------------------------------
+    def plan(self) -> None:
+        """A waiting row for every approved clip and platform with an account; rows whose clip or
+        account changed follow along (as long as they haven't been handed over)."""
+        camps = {c["name"]: c for c in self.store.campaigns()}
+        have = {(r["clip_id"], r["platform"]): r for r in self.rows()}
+        approved = self.store.clips("approved", limit=5000)
+        now = time.time()
+        with self.store.lock:
+            for clip in approved:
+                camp = camps.get(clip["campaign"])
+                if not camp:
+                    continue
+                wanted = platforms_of(camp)
+                for p in PLATFORMS:
+                    acc, r = (camp.get("accounts") or {}).get(p) if p in wanted else None, have.get((clip["id"], p))
+                    if acc and not r:
+                        self.store.db.execute("INSERT OR IGNORE INTO posts (clip_id, campaign, platform, account, status, created, updated) "
+                                              "VALUES (?,?,?,?,'waiting',?,?)", (clip["id"], camp["name"], p, acc, clip["updated"], now))
+                    elif r and r["status"] == "waiting" and acc and r["account"] != acc:
+                        self.store.db.execute("UPDATE posts SET account=? WHERE id=?", (acc, r["id"]))
+                    elif r and r["status"] in ("waiting", "failed") and not acc:
+                        self.store.db.execute("DELETE FROM posts WHERE id=?", (r["id"],))
+            ids = {c["id"] for c in approved}
+            for r in have.values():
+                if r["status"] in ("waiting", "failed") and r["clip_id"] not in ids:
+                    self.store.db.execute("DELETE FROM posts WHERE id=?", (r["id"],))
+            self.store.db.commit()
+
+    def next_up(self, now: float, svcs: dict) -> tuple[dict, float] | None:
+        """The next clip to hand over and the time it goes out, or None if nothing fits in the next 12 h."""
+        s = self.store.settings()
+        every = max(5, float(s.get("post_every_minutes") or 30)) * 60
+        cap = int(s.get("post_per_account_day") or 15)
+        camps = {c["name"]: c for c in self.store.campaigns()}
+        accounts = {a["id"]: a for a in self.accounts()}
+        given = self.rows("status IN ('sending','sent','posted') AND due IS NOT NULL")
+        rows = []
+        for r in self.rows("status='waiting' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created, id", (now,)):
+            c, a = camps.get(r["campaign"]), accounts.get(r["account"])
+            if (c and c["active"] and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
+                    and self.pause.get(a["service"], (0, ""))[0] <= now):
+                rows.append(r)
+        if not rows:
+            return None
+        used, waiting = {}, {}
+        for g in given:
+            used.setdefault(g["account"], []).append(g["due"])
+            if g["status"] != "posted":
+                waiting[g["account"]] = waiting.get(g["account"], 0) + 1
+        slot = now + LEAD
+        while slot <= now + AHEAD:
+            near = [g["due"] for g in given if abs(slot - g["due"]) < every - 1]
+            if near:
+                slot = max(near) + every
+                continue
+            fits = [r for r in rows if hours_ok(camps[r["campaign"]], slot)
+                    and waiting.get(r["account"], 0) < svcs[accounts[r["account"]]["service"]].max_waiting
+                    and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < 86400) < cap]
+            if fits:            # the account that has waited longest goes next; its oldest clip first
+                return min(fits, key=lambda r: (max(used.get(r["account"], [0])), r["created"], r["id"])), slot
+            slot += 300
+        return None
+
+    # ---- handing over ----------------------------------------------------------------
+    def text_for(self, clip: dict, camp: dict, platform: str) -> tuple[str, str]:
+        title, text = postcopy.for_platform(clip["plan"], camp, platform)
+        everything = f"{title}\n{text}".lower()
+        missing = [t for t in camp.get("required_text") or [] if t.lower() not in everything]
+        if missing:
+            raise PostError(f"the caption is missing {', '.join(missing)}, which the campaign requires. Add it under Post text")
+        return title, text
+
+    def hand_over(self, r: dict, due: float, svc) -> None:
+        clip, camp = self.store.clip(r["clip_id"]), self.store.campaign(r["campaign"])
+        account = next(a for a in self.accounts() if a["id"] == r["account"])
+        self.status = f"sending clip #{r['clip_id']} to {account['name']} ({postcopy.PLATFORMS[r['platform']]})"
+        try:
+            title, text = self.text_for(clip, camp, r["platform"])
+            path = Path(clip["out_path"] or "")
+            if not path.is_file():
+                raise PostError("the finished video is missing")
+            media = svc.upload(account, path)
+        except Busy as e:
+            return self._again(r, svc, e)
+        except PostError as e:
+            return self.update(r["id"], status="failed", error=str(e))
+        except OSError as e:
+            return self._again(r, svc, Busy(f"couldn't read the video ({e})", 120))
+        with self.lock:                        # the clip may have been taken back or changed during the upload
+            fresh = self.row(r["id"])
+            clip = self.store.clip(r["clip_id"])
+            if not fresh or fresh["status"] != "waiting" or fresh["account"] != r["account"] or not clip or clip["status"] != "approved":
+                return
+            try:
+                title, text = self.text_for(clip, camp, r["platform"])
+            except PostError as e:
+                return self.update(r["id"], status="failed", error=str(e))
+            due = max(due, time.time() + 120)       # a slow upload: the slot may be over
+            opts = {"paid_label": camp.get("paid_label", True), "gaming": bool(camp.get("games"))}
+            req = svc.request(account, media, text, title, due, opts)
+            key = f"loosecut-{r['id']}-{int(time.time())}"
+            self.update(r["id"], status="sending", due=due, request=json.dumps(req), key=key, error=None)
+            self._create({**r, "due": due, "request": json.dumps(req), "key": key}, svc)
+
+    def _create(self, r: dict, svc, recovering: bool = False) -> None:
+        req = json.loads(r["request"])
+        try:
+            if recovering:
+                account = next((a for a in self.accounts() if a["id"] == r["account"]), None)
+                if account is None:
+                    return
+                sid = svc.recover(account, req, r["key"])
+                if sid is None:                     # it never arrived: back in line
+                    return self.update(r["id"], status="waiting", due=None, request=None)
+            else:
+                sid = svc.create(req, r["key"])
+        except Busy as e:
+            self._paused(svc, e)
+            if e.unsure or recovering:              # stays "sending": looked up before anything is sent again
+                return self.update(r["id"], error=str(e), retry_at=time.time() + e.after)
+            return self.update(r["id"], status="waiting", due=None, error=str(e), retry_at=time.time() + e.after)
+        except PostError as e:
+            return self.update(r["id"], status="failed", error=str(e))
+        self.update(r["id"], status="sent", service_id=sid, tries=0, checks=0, error=None, retry_at=r["due"] + CHECKS[0])
+
+    def _paused(self, svc, e: Busy) -> None:
+        self.pause[svc.name] = (time.time() + e.after, str(e))
+
+    def _again(self, r: dict, svc, e: Busy) -> None:
+        self._paused(svc, e)
+        tries = r["tries"] + (0 if e.offline else 1)       # no internet isn't the clip's fault: keep trying
+        self.update(r["id"], tries=tries, error=str(e), retry_at=time.time() + e.after, status="failed" if tries >= MAX_TRIES else "waiting")
+
+    # ---- is it live? ------------------------------------------------------------------
+    def check(self, now: float, svcs: dict) -> None:
+        accounts = {a["id"]: a for a in self.accounts()}
+        for name, svc in svcs.items():
+            if self.pause.get(name, (0, ""))[0] > now:
+                continue
+            mine = f"account LIKE '{name}:%' AND "
+            for r in self.rows(mine + "status='sending' AND (retry_at IS NULL OR retry_at<=?)", (now,)):
+                with self.lock:
+                    r = self.row(r["id"])
+                    if not r or r["status"] != "sending":
+                        continue
+                    if name == "zernio" and now - r["updated"] > 86000:       # its safe-to-repeat key is over
+                        self.update(r["id"], status="failed", error="Zernio never answered. Look on zernio.com whether it was posted before trying again")
+                    else:
+                        self._create(r, svc, recovering=True)
+            due = self.rows(mine + "retry_at<=? AND (status='sent' OR (status='posted' AND url IS NULL AND posted_at>?))", (now, now - 86400))
+            due = [r for r in due if r["service_id"]]
+            if not due:
+                continue
+            self.status = "checking which clips are live"
+            try:
+                got = svc.status(due, accounts)
+            except Busy as e:
+                self._paused(svc, e)
+                continue
+            except PostError as e:
+                self._paused(svc, Busy(str(e), 1800))
+                continue
+            for r in due:
+                g = got.get(r["service_id"])
+                wait = CHECKS[min(r["checks"] + 1, len(CHECKS) - 1)]
+                if g is None or g["state"] == "waiting":
+                    self.update(r["id"], checks=r["checks"] + 1, retry_at=now + wait, error=(g or {}).get("error"))
+                elif g["state"] == "posted":
+                    self.update(r["id"], status="posted", url=g.get("url") or None, error=None, checks=r["checks"] + 1,
+                                posted_at=r["posted_at"] or g.get("at") or now, retry_at=now + wait)
+                elif r["status"] == "sent":
+                    self.update(r["id"], status="failed", error=g.get("error") or (
+                        f"It's no longer on {svc.label} (deleted there?)" if g["state"] == "gone" else "The platform refused it"))
+        self._finish()
+
+    def _finish(self) -> None:
+        """A clip that's live everywhere its campaign wants it moves to Posted."""
+        for clip in self.store.clips("approved", limit=5000):
+            camp = self.store.campaign(clip["campaign"])
+            want = platforms_of(camp) if camp else []
+            live = {r["platform"] for r in self.rows("clip_id=? AND status='posted'", (clip["id"],))}
+            if want and live >= set(want):
+                try:
+                    self.worker.posted(clip["id"])
+                except OSError as e:
+                    log.warning("clip %s: %s", clip["id"], e)
+
+    # ---- one round ----------------------------------------------------------------------
+    def tick(self, now: float | None = None) -> None:
+        now = now or time.time()
+        s = self.store.settings()
+        svcs = services(s)
+        self.plan()
+        if not svcs:
+            return
+        self.check(now, svcs)
+        if not s.get("posting_on"):
+            return
+        if now - (s.get("posting_accounts_at") or 0) > 86400:
+            self.refresh_accounts()
+        for _ in range(60):
+            if self._stop.is_set() or not self.store.settings().get("posting_on"):
+                return
+            now = max(now, time.time())
+            nxt = self.next_up(now, svcs)
+            if not nxt:
+                return
+            r, due = nxt
+            self.hand_over(r, due, svcs[r["account"].split(":")[0]])
+
+    # ---- what the user does ----------------------------------------------------------------
+    def take_back(self, cid: int) -> None:
+        """The clip was changed, turned down or marked posted by hand: cancel what hasn't gone out.
+        Raises PostError if the service still has it and can't be told, so the user knows."""
+        with self.lock:
+            svcs = services(self.store.settings())
+            for r in self.rows("clip_id=? AND status IN ('waiting','sending','sent','failed')", (cid,)):
+                if r["status"] == "sending":
+                    raise PostError("This clip is being handed over right now. Try again in a few minutes.")
+                if r["status"] == "sent":
+                    svc = svcs.get(r["account"].split(":")[0])
+                    if r["due"] <= time.time() + 60:
+                        raise PostError("This clip is going out right now. Wait a few minutes, then look at Posting.")
+                    if not svc:
+                        raise PostError("It's scheduled, but that service's key was removed. Cancel it on their website.")
+                    try:
+                        svc.delete(r["service_id"])
+                    except (Busy, PostError) as e:
+                        raise PostError(f"Couldn't cancel the scheduled post on {svc.label}: {e}")
+                with self.store.lock:
+                    self.store.db.execute("DELETE FROM posts WHERE id=?", (r["id"],))
+                    self.store.db.commit()
+
+    def cancel_all(self) -> dict:
+        """Take every scheduled post back from the services (posting is turned off first)."""
+        self.store.save_settings({"posting_on": False})
+        errors, done = [], 0
+        for cid in sorted({r["clip_id"] for r in self.rows("status IN ('sent','sending')")}):
+            try:
+                self.take_back(cid)
+                done += 1
+            except PostError as e:
+                errors.append(f"#{cid}: {e}")
+        self.plan()
+        return {"cancelled": done, "errors": errors}
+
+    def retry(self, pid: int) -> None:
+        with self.lock:
+            r = self.row(pid)
+            if not r or r["status"] != "failed":
+                raise PostError("only failed posts can be tried again")
+            self.update(pid, status="waiting", due=None, service_id=None, request=None, tries=0, checks=0, retry_at=None, error=None)
+            self.pause.pop(r["account"].split(":")[0], None)
+        self.wake()
+
+    def overview(self) -> dict:
+        """Everything the Posting page shows."""
+        s = self.store.settings()
+        self.plan()
+        camps = {c["name"]: c for c in self.store.campaigns()}
+        accounts = {a["id"]: a for a in self.accounts()}
+        now, out = time.time(), []
+        for r in self.rows("status!='posted' OR posted_at>? ORDER BY COALESCE(due, 9e12), created, id", (now - 14 * 86400,)):
+            clip, camp = self.store.clip(r["clip_id"]) or {}, camps.get(r["campaign"]) or {}
+            mins = camp.get("submit_minutes") or 0
+            out.append({k: r[k] for k in ("id", "clip_id", "campaign", "platform", "status", "due", "url", "error", "posted_at", "submitted_at")}
+                       | {"account": (accounts.get(r["account"]) or {}).get("name") or "account not connected",
+                          "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",
+                          "submit_url": camp.get("url") or "", "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None})
+        setup = []
+        for c in camps.values():
+            if c["active"]:
+                want = platforms_of(c)
+                setup.append({"name": c["name"], "slug": c["slug"], "platforms": want,
+                              "missing": [p for p in want if not (c.get("accounts") or {}).get(p)],
+                              "accounts": {p: (accounts.get(a) or {}).get("name") or "not connected" for p, a in (c.get("accounts") or {}).items() if p in want}})
+        return {"on": bool(s.get("posting_on")), "every": s.get("post_every_minutes"), "per_day": s.get("post_per_account_day"),
+                "keys": {n: bool(s.get(f"{n}_api_key")) for n in ("buffer", "zernio")}, "accounts": list(accounts.values()),
+                "accounts_at": s.get("posting_accounts_at"), "posts": out, "campaigns": setup, "status": self.status,
+                "paused": [{"service": k, "until": t, "why": w} for k, (t, w) in self.pause.items() if t > now]}
+
+    def to_submit(self) -> int:
+        return len(self.rows("status='posted' AND submitted_at IS NULL"))
+
+    def problems(self) -> list[tuple[str, str, str]]:
+        out, accounts = [], {a["id"]: a for a in self.accounts()}
+        users: dict[str, list[str]] = {}
+        for c in self.store.campaigns():
+            for p in platforms_of(c) if c["active"] else []:
+                acc = (c.get("accounts") or {}).get(p)
+                if acc:
+                    users.setdefault(acc, []).append(c["name"])
+        for acc, names in users.items():
+            a = accounts.get(acc)
+            if a is None or a["problem"]:
+                out.append(("warn", f"{a['name'] if a else 'A posting account'} can't be posted to",
+                            f"Used by {', '.join(names)}. {a['problem'] if a else 'It is no longer connected on Buffer or Zernio'}. Then press Refresh accounts."))
+            elif len(names) > 1:
+                out.append(("warn", f"{a['name']} is used by {len(names)} campaigns",
+                            f"{', '.join(names)} all post to it. Fine if you meant it, but some campaigns want an account only for them."))
+        failed = self.rows("status='failed'")
+        if failed:
+            out.append(("warn", f"{len(failed)} post{'s' if len(failed) > 1 else ''} didn't go out", (failed[0]["error"] or "")[:200]))
+        return out

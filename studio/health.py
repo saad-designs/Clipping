@@ -66,6 +66,9 @@ def problems(store, worker) -> list[dict]:
         add("warn", "A streamer couldn't be checked" if "skipped" not in e else "A stream was skipped", e, "#server")
     if (worker.last_sync or {}).get("job_error"):
         add("warn", "Add a video failed", worker.last_sync["job_error"][:300], "#queue")
+    poster = getattr(worker, "poster", None)
+    for level, title, detail in poster.problems() if poster else []:
+        add(level, title, detail, "#posting")
     camps = store.campaigns()
     if not camps:
         add("info", "No campaigns yet", "Create one in Campaigns: paste the link and press Fill in the form.", "#campaigns")

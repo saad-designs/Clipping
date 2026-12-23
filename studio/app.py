@@ -73,6 +73,11 @@ class More(BaseModel):
     days: float = 14
 
 
+class PostRow(BaseModel):
+    id: int
+    action: str
+
+
 class NewPassword(BaseModel):
     password: str
     sign_out_others: bool = False
@@ -97,7 +102,10 @@ WATCHER_KEYS = ("find_mode", "local_watcher", "twitch_client_id", "twitch_client
 
 def create_app(store: Store, worker: Worker | None = None, start_worker: bool = True, local=None) -> FastAPI:
     """`local`: a LocalWatcher to run the stream watcher on this PC (one-PC mode), or None."""
+    from studio.post_services import PostError
+    from studio.posting import Poster
     worker = worker or Worker(store)
+    poster = worker.poster = Poster(store, worker)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -105,8 +113,10 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
             local.start()
         if start_worker:
             worker.start()
+            poster.start()
         yield
         worker.stop()
+        poster.stop()
         if local is not None:
             local.stop()
 
@@ -142,6 +152,13 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         if not c:
             raise HTTPException(404, "no such clip")
         return c
+
+    def take_back(cid: int) -> None:
+        """Before a clip changes or leaves Ready: cancel its scheduled posts."""
+        try:
+            poster.take_back(cid)
+        except PostError as e:
+            raise HTTPException(409, str(e))
 
     @app.get("/", response_class=HTMLResponse)
     def index():
@@ -203,7 +220,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     @app.get("/api/state")
     def state():
         from studio import health
-        return {"counts": store.counts(), "worker": worker.status, "problems": health.count(store, worker), "current": worker.current, "ui_version": ui_version(),
+        return {"counts": store.counts(), "worker": worker.status, "problems": health.count(store, worker), "current": worker.current, "posting": {"on": bool(store.settings().get("posting_on")), "to_submit": poster.to_submit()}, "ui_version": ui_version(),
                 "last_sync": worker.last_sync, "last_sweep": worker.last_sweep, "jobs": len(worker.jobs),
                 "find_mode": store.settings().get("find_mode", "vods"),
                 "ai": bool(store.settings().get("anthropic_api_key")) and store.settings().get("director") == "ai",
@@ -214,16 +231,21 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     def get_settings():
         s = store.settings()
         return {**s, "anthropic_api_key": mask(s.get("anthropic_api_key", "")), "token": mask(s.get("token", "")),
-                "gemini_api_key": mask(s.get("gemini_api_key", "")),
+                "gemini_api_key": mask(s.get("gemini_api_key", "")), "buffer_api_key": mask(s.get("buffer_api_key", "")),
+                "zernio_api_key": mask(s.get("zernio_api_key", "")),
                 "twitch_client_secret": mask(s.get("twitch_client_secret", "")), "local_token": "",
                 "local_available": local is not None}
 
     @app.put("/api/settings")
     def put_settings(values: dict):
-        for secret in ("anthropic_api_key", "gemini_api_key", "token", "twitch_client_secret"):   # masked values coming back aren't saved
+        for secret in ("anthropic_api_key", "gemini_api_key", "token", "twitch_client_secret", "buffer_api_key", "zernio_api_key"):   # masked values coming back aren't saved
             if secret in values and ("…" in str(values[secret]) or values[secret] == "set"):
                 values.pop(secret)
-        values.pop("local_token", None)
+        for own in ("local_token", "posting_on", "posting_accounts", "posting_accounts_at"):      # these have their own actions
+            values.pop(own, None)
+        for k, lo, hi in (("post_every_minutes", 5, 1440), ("post_per_account_day", 1, 100)):
+            if k in values:
+                values[k] = max(lo, min(hi, int(values[k] or lo)))
         before = {k: store.settings().get(k) for k in WATCHER_KEYS}
         store.save_settings(values)
         after = {k: store.settings().get(k) for k in WATCHER_KEYS}
@@ -435,15 +457,18 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
                         raise ValueError("not in review")
                     worker.approve(cid)
                 elif body.action == "reject":
+                    take_back(cid)
                     if body.tags or body.reason.strip():
                         store.add_feedback(c, "reject", body.tags, body.reason)
                     store.update_clip(cid, status="rejected")
                 elif body.action == "restore":
+                    take_back(cid)
                     has = c.get("out_path") and Path(c["out_path"]).exists()
                     store.update_clip(cid, status="review" if has else "queued")
                 elif body.action == "posted":
                     if c["status"] != "approved":
                         raise ValueError("not approved yet")
+                    take_back(cid)
                     worker.posted(cid)
                 elif body.action == "reedit":
                     if c["status"] not in ("review", "rejected", "failed"):
@@ -562,11 +587,14 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     def approve(cid: int):
         if get_clip(cid)["status"] != "review":
             raise HTTPException(409, "only clips in review can be approved")
-        return worker.approve(cid)
+        done = worker.approve(cid)
+        poster.wake()
+        return done
 
     @app.post("/api/clips/{cid}/reject")
     def reject(cid: int, body: Feedback | None = None):
         c = get_clip(cid)
+        take_back(cid)
         if body and (body.tags or body.reason.strip()):     # why: the scout and director learn from it
             store.add_feedback(c, "reject", body.tags, body.reason)
         store.update_clip(cid, status="rejected")
@@ -575,6 +603,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     @app.post("/api/clips/{cid}/restore")
     def restore(cid: int):
         c = get_clip(cid)
+        take_back(cid)
         store.update_clip(cid, status="review" if c.get("out_path") and Path(c["out_path"]).exists() else "queued")
         worker.wake()
         return store.clip(cid)
@@ -582,6 +611,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     @app.post("/api/clips/{cid}/reedit")
     def reedit(cid: int, body: ReEdit):
         c = get_clip(cid)
+        take_back(cid)
         if body.notes.strip() or body.tags:
             store.add_feedback(c, "reedit", body.tags, body.notes)
         store.update_clip(cid, status="queued", notes=body.notes.strip(), lock_plan=0)
@@ -640,6 +670,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         plan = dict(c["plan"] or {})
         if not plan:
             raise HTTPException(409, "clip hasn't been planned yet")
+        take_back(cid)              # a scheduled post still has the old text or video: it's planned again
         if body.hook_text is not None:
             plan["hook"] = {**(plan.get("hook") or {"seconds": 2.5}), "text": body.hook_text.strip()} if body.hook_text.strip() else None
         if body.caption_style:
@@ -667,6 +698,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     @app.post("/api/clips/{cid}/posted")
     def posted(cid: int):
         get_clip(cid)
+        take_back(cid)
         return worker.posted(cid)
 
     @app.post("/api/clips/{cid}/show")
@@ -684,6 +716,42 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         except OSError as e:
             raise HTTPException(500, str(e))
         return {"ok": True, "path": str(p)}
+
+    # ---- automatic posting ------------------------------------------------------
+    @app.get("/api/posting")
+    def posting():
+        return poster.overview()
+
+    @app.post("/api/posting/accounts")
+    def posting_accounts():
+        return poster.refresh_accounts()
+
+    @app.post("/api/posting/on")
+    def posting_on():
+        accounts = {a["id"] for a in poster.accounts()}
+        if not any(a in accounts for c in store.campaigns() if c["active"] for a in (c.get("accounts") or {}).values()):
+            raise HTTPException(400, "Pick a posting account in at least one campaign first.")
+        store.save_settings({"posting_on": True})
+        poster.wake()
+        return {"ok": True}
+
+    @app.post("/api/posting/off")
+    def posting_off():
+        """Stop, and take back everything already scheduled on Buffer and Zernio."""
+        return poster.cancel_all()
+
+    @app.post("/api/posting/row")
+    def posting_row(body: PostRow):
+        try:
+            if body.action == "retry":
+                poster.retry(body.id)
+            elif body.action in ("submitted", "unsubmitted"):
+                poster.update(body.id, submitted_at=_now() if body.action == "submitted" else None)
+            else:
+                raise PostError(f"unknown action {body.action}")
+        except PostError as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True}
 
     # ---- updates + health -------------------------------------------------------
     def restart_soon() -> None:
@@ -746,6 +814,11 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         return {"queued": "job"}
 
     return app
+
+
+def _now() -> float:
+    import time
+    return time.time()
 
 
 def ui_version() -> str:
