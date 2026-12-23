@@ -154,5 +154,5 @@ def test_vertical_reel_renders_full_height(reel, tmp_path):
 
 
 def test_french_pieces_become_words():
-    got = join_pieces([(0, .1, " l"), (.1, .5, "'Espagnol"), (.6, .8, " vingt"), (.8, 1, "-deux"), (1.1, 1.2, " c'"), (1.2, 1.3, "est"), (3, 3.2, "-non")])
-    assert [w.text for w in got] == ["l'Espagnol", "vingt-deux", "c'est", "-non"]
+    got = join_pieces([(0, .1, " l"), (.1, .5, "'Espagnol"), (.6, .8, " vingt"), (.8, 1, "-deux"), (1.1, 1.2, " c'"), (1.2, 1.3, "est"), (1.4, 1.5, " C"), (1.5, 1.6, " 'est"), (3, 3.2, "-non")])
+    assert [w.text for w in got] == ["l'Espagnol", "vingt-deux", "c'est", "C'est", "-non"]

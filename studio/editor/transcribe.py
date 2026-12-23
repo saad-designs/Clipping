@@ -101,7 +101,7 @@ def join_pieces(tokens: list[tuple[float, float, str]]) -> list[Word]:
         text = raw.strip()
         if not text:
             continue
-        glued = raw[:1] in "'’-" or (raw[:1] != " " and out and out[-1].text[-1:] in "'’-")
+        glued = (text[0] in "'’-" and len(text) > 1) or (raw[:1] != " " and out and out[-1].text[-1:] in "'’-")
         if out and glued and start - out[-1].end < 0.3:
             out[-1] = Word(out[-1].start, end, out[-1].text + text)
         else:
