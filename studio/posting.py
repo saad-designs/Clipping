@@ -175,7 +175,7 @@ class Poster:
         resting = s.get("account_pause") or {}
         given = self.rows("status IN ('sending','sent','posted') AND due IS NOT NULL")
         rows = []
-        for r in self.rows("status='waiting' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created, id", (now,)):
+        for r in self.rows("status='waiting' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created, clip_id, id", (now,)):
             c, a = camps.get(r["campaign"]), accounts.get(r["account"])
             if (c and c["active"] and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
                     and self.pause.get(a["service"], (0, ""))[0] <= now and resting.get(a["id"], 0) <= now):
@@ -201,7 +201,7 @@ class Poster:
                     and waiting.get(r["account"], 0) < svcs[accounts[r["account"]]["service"]].max_waiting
                     and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < 86400) < most(r)]
             if fits:            # the account that has waited longest goes next; its oldest clip first
-                return min(fits, key=lambda r: (max(used.get(r["account"], [0])), r["created"], r["id"])), slot
+                return min(fits, key=lambda r: (max(used.get(r["account"], [0])), r["created"], r["clip_id"], r["id"])), slot
             slot += 300
         return None
 
@@ -458,9 +458,6 @@ class Poster:
             if a is None or a["problem"]:
                 out.append(("warn", f"{a['name'] if a else 'A posting account'} can't be posted to",
                             f"Used by {', '.join(names)}. {a['problem'] if a else 'It is no longer connected on Buffer or Zernio'}. Then press Refresh accounts."))
-            elif len(names) > 1:
-                out.append(("warn", f"{a['name']} is used by {len(names)} campaigns",
-                            f"{', '.join(names)} all post to it. Fine if you meant it, but some campaigns want an account only for them."))
         late = self.rows("status='posted' AND submitted_at IS NULL AND submit_state IS NOT NULL")
         if late:
             out.append(("warn", f"{len(late)} link{'s' if len(late) > 1 else ''} not handed in by the add-on", (late[0]["submit_note"] or "")[:200]))

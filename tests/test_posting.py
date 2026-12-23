@@ -113,6 +113,14 @@ class PlanTests(Base):
         self.assertTrue(all(1795 <= g <= 1805 for g in gaps), gaps)
         self.assertGreaterEqual(rows[0]["due"], time.time() + 100)
 
+    def test_clips_saved_at_the_same_moment_go_out_in_order(self):
+        self.camp()
+        ids = [self.clip() for _ in range(3)]
+        self.store.db.execute("UPDATE clips SET updated=1000")
+        self.store.db.commit()
+        self.p.tick()
+        self.assertEqual([r["clip_id"] for r in self.p.rows("1 ORDER BY due")], ids)
+
     def test_free_plan_queue_daily_cap_and_12_hours_ahead(self):
         self.camp()
         for _ in range(14):
