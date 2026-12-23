@@ -19,7 +19,7 @@ import random
 import re
 import subprocess
 
-from studio import footage
+from studio import footage, postcopy
 from studio.editor import shots as shots_mod
 from studio.editor.captions import PRESETS
 from studio.editor.render import SFX
@@ -318,7 +318,7 @@ def validate(raw: dict, ctx: dict) -> dict:
     sfx = [{"at": round(_num(s.get("at"), -1), 2), "sound": s.get("sound")}
            for s in raw.get("sfx") or [] if s.get("sound") in SFX and start <= _num(s.get("at"), -1) <= end - 0.2][:4]
 
-    hook_text = re.sub(r"\s+", " ", str(raw.get("hook_text") or "")).strip()[:48] if c.get("hook", True) else ""
+    hook_text = postcopy.no_times(re.sub(r"\s+", " ", str(raw.get("hook_text") or "")))[:48].strip() if c.get("hook", True) else ""
     style = c.get("caption_style") or raw.get("caption_style")
     if style not in PRESETS:
         style = STYLES[0]

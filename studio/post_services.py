@@ -89,6 +89,7 @@ def _message(raw: bytes) -> str:
 class Buffer:
     name, label = "buffer", "Buffer"
     max_waiting = 10                # free plan: posts waiting per account
+    per_day = {"youtube": 2}         # free plan: posts per channel in 24 h (their help page, Dec 2026)
     API, UP = "https://api.buffer.com", "https://uploads.buffer.com/uploads"
 
     def __init__(self, key: str):

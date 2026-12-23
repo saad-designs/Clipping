@@ -239,6 +239,30 @@ class NeverTwiceTests(Base):
         self.assertEqual(len(self.buffer.made), 2)
 
 
+    def test_daily_limit_rests_the_account_and_frees_the_slots(self):
+        self.camp()
+        self.camp("Gabby", accounts={"instagram": "buffer:ig2"})
+        a = self.clip()
+        self.p.tick()
+        self.clip("Gabby")
+        self.clip()
+        self.buffer.answers["buffer-1"] = {"state": "failed", "error": "This post would go over this channel's daily posting limit, so it wasn't published."}
+        self.p.tick(time.time() + 1500)
+        r = self.p.rows("clip_id=?", (a,))[0]
+        self.assertEqual((r["status"], r["due"]), ("waiting", None))
+        self.assertEqual([m["channelId"] for m in self.buffer.made], ["ig1", "ig2"])        # nothing more to the full account
+        self.p.tick(time.time() + 4 * 3600)                                                  # ... until it may post again
+        self.assertEqual([m["channelId"] for m in self.buffer.made].count("ig1"), 3)
+
+    def test_the_services_own_limit_per_platform(self):
+        self.buffer.per_day = {"instagram": 2}
+        self.camp()
+        for _ in range(4):
+            self.clip()
+        self.p.tick()
+        self.assertEqual(len(self.buffer.made), 2)
+
+
 class TakeBackTests(Base):
     def test_rejecting_or_editing_cancels_the_scheduled_post(self):
         self.camp()
@@ -273,6 +297,10 @@ class TakeBackTests(Base):
 
 
 class TextTests(unittest.TestCase):
+    def test_no_leftover_times(self):
+        for a, b in (("A machine? [0:15]", "A machine?"), ("Better version? (71s)", "Better version?"), ("GTA (2026) at 3:15", "GTA (2026) at 3:15")):
+            self.assertEqual(postcopy.for_platform({"post": {"title": a, "caption": "c"}}, {}, "youtube")[0], b)
+
     def test_text_per_platform(self):
         plan = {"hook": {"text": "h"}, "post": {"title": "<Big> win", "caption": "c @yt", "hashtags": ["#a"]}}
         camp = {"platform_tags": {"youtube": "@yt", "tiktok": "@tt"}}

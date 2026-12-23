@@ -29,6 +29,7 @@ AHEAD = 12 * 3600               # hand clips to the service this long before the
 SOON = 15 * 60                  # ... but only this long when links have a hand-in limit
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
+DAILY = re.compile(r"daily[\w ]* limit|posting limit", re.I)      # "this post would go over this channel's daily posting limit"
 CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
 
 
@@ -171,16 +172,20 @@ class Poster:
         cap = int(s.get("post_per_account_day") or 15)
         camps = {c["name"]: c for c in self.store.campaigns()}
         accounts = {a["id"]: a for a in self.accounts()}
+        resting = s.get("account_pause") or {}
         given = self.rows("status IN ('sending','sent','posted') AND due IS NOT NULL")
         rows = []
         for r in self.rows("status='waiting' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created, id", (now,)):
             c, a = camps.get(r["campaign"]), accounts.get(r["account"])
             if (c and c["active"] and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
-                    and self.pause.get(a["service"], (0, ""))[0] <= now):
+                    and self.pause.get(a["service"], (0, ""))[0] <= now and resting.get(a["id"], 0) <= now):
                 rows.append(r)
         if not rows:
             return None
         used, waiting = {}, {}
+
+        def most(r: dict) -> int:           # the service may allow fewer a day than the user's setting
+            return min(cap, getattr(svcs[accounts[r["account"]]["service"]], "per_day", {}).get(r["platform"], cap))
         for g in given:
             used.setdefault(g["account"], []).append(g["due"])
             if g["status"] != "posted":
@@ -194,7 +199,7 @@ class Poster:
                 continue
             fits = [r for r in rows if hours_ok(camps[r["campaign"]], slot)
                     and waiting.get(r["account"], 0) < svcs[accounts[r["account"]]["service"]].max_waiting
-                    and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < 86400) < cap]
+                    and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < 86400) < most(r)]
             if fits:            # the account that has waited longest goes next; its oldest clip first
                 return min(fits, key=lambda r: (max(used.get(r["account"], [0])), r["created"], r["id"])), slot
             slot += 300
@@ -259,6 +264,8 @@ class Poster:
                 return self.update(r["id"], error=str(e), retry_at=time.time() + e.after)
             return self.update(r["id"], status="waiting", due=None, error=str(e), retry_at=time.time() + e.after)
         except PostError as e:
+            if DAILY.search(str(e)):
+                return self._daily_limit(r, str(e), time.time())
             return self.update(r["id"], status="failed", error=str(e))
         self.update(r["id"], status="sent", service_id=sid, tries=0, checks=0, error=None, retry_at=r["due"] + CHECKS[0])
 
@@ -269,6 +276,15 @@ class Poster:
         self._paused(svc, e)
         tries = r["tries"] + (0 if e.offline else 1)       # no internet isn't the clip's fault: keep trying
         self.update(r["id"], tries=tries, error=str(e), retry_at=time.time() + e.after, status="failed" if tries >= MAX_TRIES else "waiting")
+
+    def _daily_limit(self, r: dict, why: str, now: float) -> None:
+        """The account is full for today: the clip goes back in line and the account rests, so its
+        clips don't use up everybody's slots only to be refused."""
+        last = max((p["posted_at"] for p in self.rows("account=? AND status='posted' AND posted_at IS NOT NULL", (r["account"],))), default=0)
+        until = max(last + 86400 + 600, now + 3 * 3600)
+        self.store.save_settings({"account_pause": {**(self.store.settings().get("account_pause") or {}), r["account"]: until}})
+        self.update(r["id"], status="waiting", due=None, service_id=None, request=None, tries=0, checks=0, retry_at=None, error=why)
+        log.info("%s is at its daily limit until %s", r["account"], time.strftime("%d %H:%M", time.localtime(until)))
 
     # ---- is it live? ------------------------------------------------------------------
     def check(self, now: float, svcs: dict) -> None:
@@ -310,6 +326,8 @@ class Poster:
                 elif g["state"] == "posted":
                     self.update(r["id"], status="posted", url=g.get("url") or None, error=None, checks=r["checks"] + 1,
                                 posted_at=r["posted_at"] or g.get("at") or now, retry_at=now + wait)
+                elif r["status"] == "sent" and g["state"] == "failed" and DAILY.search(g.get("error") or ""):
+                    self._daily_limit(r, g["error"], now)
                 elif r["status"] == "sent":
                     self.update(r["id"], status="failed", error=g.get("error") or (
                         f"It's no longer on {svc.label} (deleted there?)" if g["state"] == "gone" else "The platform refused it"))
@@ -420,6 +438,8 @@ class Poster:
                 "keys": {n: bool(s.get(f"{n}_api_key")) for n in ("buffer", "zernio")}, "accounts": list(accounts.values()),
                 "accounts_at": s.get("posting_accounts_at"), "posts": out, "campaigns": setup, "status": self.status,
                 "submit_test": self.submitter.test, "addon_dir": str(Path(submit.__file__).parent / "chrome_extension"),
+                "resting": [{"name": accounts[k]["name"], "platform": accounts[k]["platform"], "until": t}
+                            for k, t in (s.get("account_pause") or {}).items() if t > now and k in accounts],
                 "paused": [{"service": k, "until": t, "why": w} for k, (t, w) in self.pause.items() if t > now]}
 
     def to_submit(self) -> int:

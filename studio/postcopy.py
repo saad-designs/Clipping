@@ -12,9 +12,17 @@ import re
 PLATFORMS = {"instagram": "Instagram", "youtube": "YouTube Shorts", "tiktok": "TikTok"}
 
 
+TIMES = re.compile(r"\s*[\[(]\s*(?:\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?|\d{1,3}(?:\.\d+)?\s*s)\s*[\])]", re.I)
+
+
+def no_times(text: str) -> str:
+    """Without the "[0:15]" or "(71s)" the director sometimes copies from its notes."""
+    return TIMES.sub("", text).strip()
+
+
 def base_parts(plan: dict | None) -> tuple[str, str, list[str]]:
     post = (plan or {}).get("post") or {}
-    return post.get("title", "") or "", post.get("caption", "") or "", list(post.get("hashtags") or [])
+    return no_times(post.get("title", "") or ""), no_times(post.get("caption", "") or ""), list(post.get("hashtags") or [])
 
 
 def _strip(text: str, tags: list[str]) -> str:
@@ -44,7 +52,7 @@ def for_platform(plan: dict | None, campaign: dict | None, platform: str) -> tup
     text = caps.get(platform) or caps.get("all") or ""
     if platform == "youtube":
         title, cap, _ = base_parts(plan)
-        hook = ((plan or {}).get("hook") or {}).get("text") or ""
+        hook = no_times(((plan or {}).get("hook") or {}).get("text") or "")
         clean = lambda s: re.sub(r"[<>]", "", s)
         title = clean(_strip(title, list(((campaign or {}).get("platform_tags") or {}).values())) or hook or cap.split("\n")[0] or "Clip")
         return (title if len(title) <= 100 else title[:99].rsplit(" ", 1)[0] + "…"), clean(text)[:5000]
