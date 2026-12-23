@@ -472,7 +472,8 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
 def plan_raw(ctx: dict, clip_path, key: str) -> dict:
     video = proxy(Path(clip_path))
     reel = footage.is_footage(ctx.get("channel"))
-    decision, model = ask(key, video, build_prompt(ctx), schema=REEL_SCHEMA if reel else None, system=REEL_SYSTEM if reel else None)
+    # the smallest model gets facts wrong (who dunked on whom): a sports clip waits for a better one
+    decision, model = ask(key, video, build_prompt(ctx), models=MODELS[:-1] if reel else None, schema=REEL_SCHEMA if reel else None, system=REEL_SYSTEM if reel else None)
     log.info("%s: %s", model, (decision.get("verdict") or {}).get("reason", "")[:160])
     return to_raw(decision, model, ctx)
 
