@@ -144,6 +144,8 @@ class Submitter:
                 return True
             if state not in ("done", "tested", "unsure", "failed") or (state == "done" and self.job["stage"] != "pressing"):
                 return False
+            if state == "failed" and self.job["stage"] == "filling" and "button isn't on" in note and not self.job["test"]:
+                state = "retry"         # a page that loads slowly: nothing was pressed, so try once more
             self._end(state, note.strip()[:300])
             return True
 

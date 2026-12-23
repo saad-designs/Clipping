@@ -83,6 +83,16 @@ class SubmitTests(Base):
         self.s.tick(now + 600)
         self.assertEqual(len(self.opened), 3)
 
+    def test_a_slow_page_is_tried_once_more(self):
+        self.live()
+        for i, state in enumerate((None, None)):
+            self.s.tick()
+            self.s.fetch(self.token())
+            self.assertTrue(self.s.report(self.token(), "failed", "The Submit clip button isn't on the campaign's page"))
+            self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (i + 1, state))
+        self.s.tick()
+        self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (2, "failed"))
+
     def test_handed_in_by_hand_meanwhile(self):
         self.live()
         self.s.tick()

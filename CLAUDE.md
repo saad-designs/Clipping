@@ -271,7 +271,7 @@ The user wants approved clips posted without doing it by hand. TikTok and YouTub
 - Campaign fields: `platforms`, `accounts`, `post_hours`, `submit_minutes`, `paid_label` (TikTok only: the services offer no such label for YouTube, and for Instagram only Zernio with a Facebook login). A caption missing `required_text` isn't posted.
 - Posting page: on/off, links to hand in to the campaign (with the time left), failed, scheduled, in line, API keys.
 - Buffer's free plan allows about 1,000 requests a month per account: accounts are cached, and "is it live?" is asked once for all due posts. Don't add polling.
-- Buffer is linked (loose.cut on Instagram, TikTok, YouTube). Upload, create and delete were checked on real Buffer with private drafts on all three platforms. **No live post has gone out yet; Zernio isn't connected and is only tested against a fake server.**
+- Buffer is linked (loose.cut on Instagram, TikTok, YouTube). Upload, create and delete were checked on real Buffer with private drafts on all three platforms. First live posts Dec 23 (NBA #120: Instagram 28 minutes after its slot, YouTube 4 minutes). **Zernio isn't connected and is only tested against a fake server.**
 
 ## 9g. Links handed in on Content Rewards (Dec 23)
 Content Rewards takes a link only **within 30 minutes of posting**, from an account linked there (loose.cut on Instagram, TikTok and YouTube is). It has no API for creators; their terms neither allow nor ban a tool for your own links.
@@ -279,7 +279,8 @@ Content Rewards takes a link only **within 30 minutes of posting**, from an acco
 - Only for campaigns with `auto_submit` (the user turns it on and confirms having read the requirements) and a page on contentrewards.com (`url` or `submit_url`). A form with fields the add-on doesn't know is left alone. No answer = one more try; after Submit was pressed never again ("unsure": look on Content Rewards).
 - Two submit forms exist: Home (drawn tick box, Cancel) and the campaign's page (plain checkbox, no Cancel). The add-on handles both; `tests/test_submit.py` runs its real script on copies of both.
 - With such a campaign in line, clips are handed to Buffer only 15 minutes ahead (`posting.SOON`), so they go out only while the PC is on.
-- **Not done yet:** the user has to load the add-on in Chrome (Posting page explains it, with a Test button). No real link has been submitted by it, so what Content Rewards shows after Submit is still a guess (`submit.js`, `bad`).
+- The add-on is loaded and handed in its first two real links on Dec 23 ("Clip submitted. Your clip is submitted and now part of the campaign."). A page that loads too slowly gets a second try. How a refusal looks is still a guess (`submit.js`, `bad`).
+- Claude: start Loose Cut with `explorer.exe "...\windows\Start Loose Cut.bat"`. Started from Claude's own shell it dies with that shell, and links miss their 30 minutes.
 - State on Dec 23: Foltyn and Gabby ended and are paused, their 88 clips were taken out and their files erased. Reach's page says Lauren's campaign ended too.
 
 ## 9h. Supplied highlight reels: NBA France (Dec 23)
@@ -298,7 +299,7 @@ Reach's YourRAGE campaign ($10,000 pool, until 22 January) bans split screen: he
 - The scout watches at most 4 pieces per stream (8 for "Find more clips"), picked by viewer clips and chat speed. Chat is sampled every 2 minutes: reading all of a 10-hour chat took 13 minutes.
 - Scout and director get the rule as a hard rule, and `director.validate` turns every shot into `fill`, whatever was planned.
 - Pool money: nothing is paid under 250,000 approved views in total, and each clip needs 500. At least half of the audience must be from the USA, Canada, Australia, the UK or New Zealand.
-- State Dec 23: only the Twitch channel is set up (his YouTube is already edited video). No accounts picked, `auto_submit` off. X is allowed too, but posting there is by hand.
+- State Dec 23: only the Twitch channel is set up (his YouTube is already edited video). loose.cut picked on all three, `auto_submit` on (the user confirmed the requirements). X is allowed too, but posting there is by hand.
 - The Samsung campaign was set up and dropped the same day; its clips and files are deleted, nothing was posted.
 
 ## 10. Next steps (for this local session)
