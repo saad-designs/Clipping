@@ -74,6 +74,11 @@ Get the facts right: read the score graphic and jersey numbers, listen to the na
 Score honestly: 5 = ordinary basket, 7 = good Short, 9+ = the play everyone talks about the next day. Return 4-10 moments that don't overlap. Follow the campaign brief. Write every time as MM:SS from the start of this video."""
 
 
+FULL_CAMERA = ("\n\nHARD RULE: only moments where one camera picture of the streamer fills the whole frame from start to end. "
+               "Leave out anything where a game, web page, post or video is on screen, even with the streamer in a corner. "
+               "The moment must be about the streamer: they talk, react or do something, and it makes sense without seeing a screen.")
+
+
 def low_url(page_url: str) -> str:
     from studio.sweep import media_url
     return media_url(page_url, LOW_FORMAT)
@@ -152,6 +157,8 @@ def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str,
         prompt = f"CAMPAIGN: {campaign.get('name')}\nBRIEF:\n{campaign.get('brief', '')}\n\nTHIS REEL: {reel}"
         if roster:
             prompt += f"\n\nROSTERS (jersey numbers; a number you read or a name you hear decides who it is)\n{roster}"
+    if campaign.get("full_camera") and not reel:
+        prompt += FULL_CAMERA
     if lessons:
         prompt += "\n\nMOMENTS THE USER TURNED DOWN BEFORE (don't pick moments like these):\n" + lessons
     decision, model = gd.ask(key, video, prompt, schema=SCAN_SCHEMA, system=REEL_SYSTEM if reel else SCAN_SYSTEM)
@@ -160,7 +167,7 @@ def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str,
 
 
 def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campaign: dict, streamer: str,
-             chat: list, viewer_clips: list, on_status=lambda s: None) -> list[dict]:
+             chat: list, viewer_clips: list, on_status=lambda s: None, pieces: list | None = None) -> list[dict]:
     """All moments the scout found in the given parts of a VOD, in VOD time. Cached per piece."""
     cache_dir = store.root / "scans"
     cache_dir.mkdir(exist_ok=True)
@@ -172,7 +179,7 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
     youtube = "youtube.com" in v.get("url", "")
     reel = v.get("channel") if footage.is_footage(f"{(v.get('channel') or {}).get('platform')}:") else None
     low = cache_dir / f"{v['id']}.low.mp4"
-    pieces = chunks(ranges)
+    pieces = chunks(ranges) if pieces is None else pieces
     found: list[dict] = []
     for i, (a, b) in enumerate(pieces, 1):
         k = f"{a:.0f}-{b:.0f}"

@@ -503,6 +503,8 @@ class Worker:
         """The campaign's per-channel setting wins: a drawn box, 'none', or automatic detection."""
         if footage.is_footage(channel):          # a broadcast: no webcam
             return {"kind": "none", "source": "footage"}
+        if camp.get("full_camera"):
+            return {"kind": "camera", "source": "campaign"}
         setting = "auto"
         for ch in camp.get("channels") or []:
             if f"{ch['platform']}:{ch['login']}" == channel:

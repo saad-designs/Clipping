@@ -11,7 +11,7 @@ from pathlib import Path
 
 SETTING_DEFAULTS = {
     "server_url": "", "token": "", "anthropic_api_key": "", "model": "claude-opus-5-5", "effort": "medium",
-    "director": "free", "gemini_api_key": "", "encoder": "auto", "whisper_model": "small", "language": None, "poll_minutes": 3,
+    "director": "free", "gemini_api_key": "", "openrouter_api_key": "", "encoder": "auto", "whisper_model": "small", "language": None, "poll_minutes": 3,
     "output_dir": "Campaigns",
     # one-PC mode: the stream watcher runs on this PC, started by Studio
     "find_mode": "vods",                 # vods: clip finished streams (free) | local: live on this PC | server
@@ -41,6 +41,7 @@ CAMPAIGN_DEFAULTS = {
     "auto_submit": False,                # hand in links there through the Chrome add-on (studio/submit.py); only the user turns it on
     "paid_label": True,                  # TikTok's "Paid partnership" label
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they
+    "full_camera": False,                # the streamer must fill the frame: no split views, no game or page beside them
     "games": [],                         # only clip these games (Twitch category / stream title); [] = any
     "logo_path": None, "logo_corner": None, "logo_scale": 0.16, "logo_opacity": 0.92,
     "intro_path": None, "outro_path": None, "font_path": None, "font_name": None, "extra_hype_tokens": [],

@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shared.hype_tokens import is_noise
-from studio import footage, gemini_director, vod
+from studio import footage, fullcam, gemini_director, vod
 from watcher import audio
 from watcher.scorer import phrase
 
@@ -302,15 +302,21 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
     from studio import scan
     chat = vod.twitch_chat(v["id"]) if ch["platform"] == "twitch" else []
     ranges = allowed if allowed is not None else [(0.0, v["duration"])]
-    found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status)
+    mine = [c for c in clips if (c.get("video") or {}).get("id") == v["id"] and c.get("videoOffsetSeconds") is not None]
+    if camp.get("full_camera") and ch["platform"] == "twitch":
+        on_status(f"looking for the full-camera parts of {ch['login']}'s stream")
+        ranges = fullcam.intersect(allowed, fullcam.ranges(store, key, v))
+        pieces = fullcam.best_pieces(scan.chunks(ranges), chat, mine, fullcam.MAX_PIECES * (2 if avoid else 1))     # "find more" looks further
+        found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status, pieces)
+    else:
+        found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status)
     far = lambda at: all(abs(at - x) > AVOID for x in avoid)       # not a moment that's already a clip
     floor = scan.MIN_SCORE if min_score is None else min_score
     good = sorted((m for m in found if m["score"] >= floor and far(m["at"])), key=lambda m: -m["score"])[:top]
     log.info("scout found %d moments in %s (%d good enough)", len(found), v["id"], len(good))
     # Safety net: the clips viewers made most are real evidence. If the scout passed over one,
     # still hand it to the editing director, which watches it properly and can turn it down.
-    vc = sorted((c for c in clips if (c.get("video") or {}).get("id") == v["id"] and c.get("videoOffsetSeconds") is not None
-                 and int(c.get("viewCount") or 0) >= VIEWER_CLIP_MIN_VIEWS), key=lambda c: -int(c.get("viewCount") or 0))
+    vc = sorted((c for c in mine if int(c.get("viewCount") or 0) >= VIEWER_CLIP_MIN_VIEWS), key=lambda c: -int(c.get("viewCount") or 0))
     for c in vc[:2]:
         at = float(c["videoOffsetSeconds"]) + float(c.get("durationSeconds") or 30) * 0.6
         inside = ranges is None or any(a <= at <= b for a, b in ranges)

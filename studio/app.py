@@ -240,14 +240,14 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
     def get_settings():
         s = store.settings()
         return {**s, "anthropic_api_key": mask(s.get("anthropic_api_key", "")), "token": mask(s.get("token", "")),
-                "gemini_api_key": mask(s.get("gemini_api_key", "")), "buffer_api_key": mask(s.get("buffer_api_key", "")),
+                "gemini_api_key": mask(s.get("gemini_api_key", "")), "openrouter_api_key": mask(s.get("openrouter_api_key", "")), "buffer_api_key": mask(s.get("buffer_api_key", "")),
                 "zernio_api_key": mask(s.get("zernio_api_key", "")),
                 "twitch_client_secret": mask(s.get("twitch_client_secret", "")), "local_token": "",
                 "local_available": local is not None}
 
     @app.put("/api/settings")
     def put_settings(values: dict):
-        for secret in ("anthropic_api_key", "gemini_api_key", "token", "twitch_client_secret", "buffer_api_key", "zernio_api_key"):   # masked values coming back aren't saved
+        for secret in ("anthropic_api_key", "gemini_api_key", "openrouter_api_key", "token", "twitch_client_secret", "buffer_api_key", "zernio_api_key"):   # masked values coming back aren't saved
             if secret in values and ("…" in str(values[secret]) or values[secret] == "set"):
                 values.pop(secret)
         for own in ("local_token", "posting_on", "posting_accounts", "posting_accounts_at"):      # these have their own actions

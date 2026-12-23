@@ -84,6 +84,7 @@ SCHEMA = {
         "pronoun": {"type": "string", "enum": ["she", "he", "they"]},
         "language": {"type": "string", "description": "two-letter code of the language the posts must be in ('fr'), only if the text asks for one"},
         "games": {"type": "array", "items": {"type": "string"}, "description": "only if the campaign is about specific games, the game names as Twitch lists them"},
+        "full_camera": {"type": "boolean", "description": "true only if the rules ban split screen or say the creator must fill the whole frame"},
         "platforms": {"type": "array", "items": {"type": "string"}, "description": "where clips may be posted: TikTok, Instagram Reels, YouTube Shorts..."},
         "missing": {"type": "array", "items": {"type": "string"}, "description": "important things the text doesn't say or hides (e.g. 'rules only visible after joining'), short"},
     },
@@ -171,6 +172,8 @@ def draft(url: str = "", pasted: str = "", key: str = "", lookup: bool = True) -
     if g:
         out.update({k: g[k] for k in ("name", "brief", "banned", "cta", "pronoun", "language") if g.get(k)})
         out["games"] = fix_games(g.get("games") or []) if lookup else [x for x in g.get("games") or [] if x.strip()]
+        if g.get("full_camera") is True:
+            out["full_camera"] = True
         if g.get("required_text"):
             out["required_text"] = list(dict.fromkeys(t.strip() for t in g["required_text"] if t.strip()))
         for k in ("min_seconds", "max_seconds"):

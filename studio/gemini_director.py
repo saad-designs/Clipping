@@ -388,6 +388,13 @@ def ask(key: str, video: bytes, prompt: str, models: list[str] | None = None,
 
 
 # ----------------------------------------------------------------------------- prompt + conversion
+FULL_CAMERA = ("HARD RULE OF THIS CAMPAIGN: the streamer fills the whole frame, all the time. Clips with a game, web page, post, video or "
+               "other footage beside or behind them are rejected. Use only the view person_full, in every shot. Keep only seconds where a "
+               "full-screen camera shows the streamer; cut away the seconds where a screen is shown. If the moment doesn't work without "
+               "those, or the streamer is only in a small webcam box, or isn't the main focus: post false. Give focus points that keep the "
+               "streamer's face in the picture; with another person there, follow whoever the moment is about but never lose the streamer for long.")
+
+
 def build_prompt(ctx: dict) -> str:
     from studio.director import transcript_text
     c = ctx["campaign"]
@@ -426,6 +433,8 @@ def build_prompt(ctx: dict) -> str:
     if words:
         parts.append("SPEECH PAUSES (seconds where a sentence ends or speech pauses: the only clean places to start, end or "
                      "jump-cut; cuts elsewhere are moved to the nearest one)\n" + ", ".join(f"{p:.1f}" for p in pauses(words)))
+    if c.get("full_camera") and not reel:
+        parts.append(FULL_CAMERA)
     if ctx.get("roster"):
         parts.append("ROSTERS (who wears which number; the only spelling of names to use)\n" + footage.roster_text(ctx["roster"]))
     if ctx.get("notes"):

@@ -275,9 +275,15 @@ def validate(raw: dict, ctx: dict) -> dict:
         layout = "game_only"        # full height; the supplied vertical reels already follow the ball
     if layout in ("cam_only", "pip") and not fc.get("cam"):
         layout = "blur_fit"
+    solo = bool(c.get("full_camera")) and not footage.is_footage(ctx.get("channel"))
+    if solo:                        # the campaign turns down every view where the streamer shares the frame
+        layout, fc = "fill", {"kind": "camera", "source": "campaign"}
     if layout == "follow" and fc.get("overlay"):    # there is a real webcam box: the camera isn't full screen
         layout = "facecam_split"
-    shots = shots_mod.clean(raw["_shots"], segments, fc, layout) if raw.get("_shots") and not c.get("layout") else []
+    asked = raw.get("_shots")
+    if solo and asked:
+        asked = [{**s, "view": "person_full"} for s in asked if isinstance(s, dict)]
+    shots = shots_mod.clean(asked, segments, fc, layout) if asked and (solo or not c.get("layout")) else []
     if shots:
         layout = shots_mod.main_layout(shots)
     focus = [{"t": round(_num(p.get("t"), 0), 2), "x": round(min(max(_num(p.get("x"), 0.5), 0), 1), 3)}

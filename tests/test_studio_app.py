@@ -145,6 +145,11 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("abcdefghijklmnop", s["anthropic_api_key"])
         self.client.put("/api/settings", json={"anthropic_api_key": s["anthropic_api_key"]})   # masked value: unchanged
         self.assertEqual(self.store.settings()["anthropic_api_key"], "sk-ant-api03-abcdefghijklmnop")
+        self.client.put("/api/settings", json={"openrouter_api_key": "sk-or-v1-abcdefghijklmnop"})
+        s = self.client.get("/api/settings").json()
+        self.assertNotIn("abcdefghijklmnop", s["openrouter_api_key"])
+        self.client.put("/api/settings", json=s)
+        self.assertEqual(self.store.settings()["openrouter_api_key"], "sk-or-v1-abcdefghijklmnop")
 
     def test_campaign_with_logo_then_clip_review_approve(self):
         c = self.client.post("/api/campaigns", json={"name": "Energy Drink", "brief": "Hype clips. Must include #ad.",
