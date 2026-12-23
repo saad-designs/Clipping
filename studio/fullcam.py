@@ -120,21 +120,29 @@ def intersect(a: list[tuple[float, float]] | None, b: list[tuple[float, float]])
     return [(max(p, r), min(q, s)) for p, q in a for r, s in b if min(q, s) - max(p, r) >= MIN_PART]
 
 
-def chat_of(vod_id: str, parts: list[tuple[float, float]]) -> list:
-    """The chat of just these parts: paging through all of a big 10-hour chat takes over ten minutes."""
+def chat_speed(vod_id: str, parts: list[tuple[float, float]], every: float = 120.0) -> list[tuple[float, float]]:
+    """[(second, messages per second)], one sample every two minutes. Reading all of a big chat takes over ten minutes."""
     from concurrent.futures import ThreadPoolExecutor
 
     from studio import vod
+
+    def one(t: float) -> tuple[float, float]:
+        try:
+            times = [m[0] for m in vod.parse_twitch_comments(vod._twitch_comments_page(vod_id, int(t)))[0]]
+            return t, len(times) / max(1.0, max(times) - min(times)) if times else 0.0
+        except Exception:           # only a hint: the scout can do without it
+            return t, 0.0
     with ThreadPoolExecutor(4) as ex:
-        return sorted(set().union(*ex.map(lambda p: vod.twitch_chat(vod_id, int(p[0]), int(p[1])), parts)))
+        return list(ex.map(one, [a + every / 2 + i * every for a, b in parts for i in range(max(1, int((b - a) / every)))]))
 
 
-def best_pieces(parts: list[tuple[float, float]], chat: list, viewer_clips: list, most: int = MAX_PIECES) -> list[tuple[float, float]]:
-    """The pieces where the most happened: clips viewers made count most, then how busy chat was."""
+def best_pieces(parts: list[tuple[float, float]], speed: list[tuple[float, float]], viewer_clips: list,
+                most: int = MAX_PIECES) -> list[tuple[float, float]]:
+    """The pieces where the most happened: clips viewers made count most, then how fast chat went."""
     if len(parts) <= most:
         return parts
     minutes = lambda a, b: max(1.0, (b - a) / 60)
-    busy = {p: sum(1 for t, _, _ in chat if p[0] <= t < p[1]) / minutes(*p) for p in parts}
+    busy = {p: float(np.mean([r for t, r in speed if p[0] <= t < p[1]] or [0])) for p in parts}
     top = max(busy.values()) or 1.0
     made = {p: sum(1 + min(int(c.get("viewCount") or 0), 2000) / 200 for c in viewer_clips
                    if p[0] <= float(c.get("videoOffsetSeconds") if c.get("videoOffsetSeconds") is not None else -1) < p[1]) for p in parts}

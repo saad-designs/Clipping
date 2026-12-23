@@ -36,7 +36,7 @@ def test_ranges_need_two_pictures_in_a_row_and_doubt_loses():
 def test_busiest_pieces_win():
     parts = [(i * 1200.0, (i + 1) * 1200.0) for i in range(6)]
     clips = [{"videoOffsetSeconds": 3700, "viewCount": 900}, {"videoOffsetSeconds": 0, "viewCount": 5}]
-    chat = [(6100.0 + i, "u", "lol") for i in range(500)]
+    chat = [(6100.0, 5.0), (100.0, 0.5)]
     got = fullcam.best_pieces(parts, chat, clips, 3)
     assert got == [parts[0], parts[3], parts[5]]
     assert fullcam.best_pieces(parts[:2], [], [], 3) == parts[:2]
@@ -44,7 +44,7 @@ def test_busiest_pieces_win():
 
 def test_scout_only_gets_the_full_camera_parts():
     v = {"id": "9", "url": "https://www.twitch.tv/videos/9", "duration": 5000.0, "title": "t"}
-    with mock.patch.object(fullcam, "ranges", return_value=[(100.0, 900.0), (3000.0, 3400.0)]), mock.patch.object(sweep.vod, "twitch_chat", return_value=[]), \
+    with mock.patch.object(fullcam, "ranges", return_value=[(100.0, 900.0), (3000.0, 3400.0)]), mock.patch.object(fullcam, "chat_speed", return_value=[]), \
             mock.patch.object(scan, "scan_vod", return_value=[]) as sv:
         out, _ = sweep.scout_moments(None, "k", {"platform": "twitch", "login": "x"}, ctx()["campaign"], v,
                                      [{"video": {"id": "9"}, "videoOffsetSeconds": 2000, "viewCount": 9000, "durationSeconds": 30},

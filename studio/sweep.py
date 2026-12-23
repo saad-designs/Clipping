@@ -308,8 +308,7 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
         on_status(f"looking for the full-camera parts of {ch['login']}'s stream")
         ranges = fullcam.intersect(allowed, fullcam.ranges(store, key, v))
         parts = scan.chunks(ranges)
-        chat = fullcam.chat_of(v["id"], parts)
-        pieces = fullcam.best_pieces(parts, chat, mine, fullcam.MAX_PIECES * (2 if avoid else 1))     # "find more" looks further
+        pieces = fullcam.best_pieces(parts, fullcam.chat_speed(v["id"], parts), mine, fullcam.MAX_PIECES * (2 if avoid else 1))     # "find more" looks further
         found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status, pieces)
     else:
         found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status)
