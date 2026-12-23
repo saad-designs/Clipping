@@ -163,3 +163,24 @@ class JumpCutRenderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_retired_model_is_skipped_not_fatal(monkeypatch):
+    from studio import gemini_director as gd
+    monkeypatch.setattr(gd, "_exhausted", {})
+    monkeypatch.setattr(gd, "_busy", {})
+    asked = []
+
+    def post(body, key):
+        asked.append(body["model"])
+        if body["model"] == "gone":
+            raise RuntimeError("HTTP 404: no longer available")
+        if body["model"] == "empty":
+            raise gd.QuotaError("Please retry in 2h")
+        return {"output_text": '{"ok": 1}'}
+    monkeypatch.setattr(gd, "_post_patiently", post)
+    assert gd.ask("k", b"", "p", models=["gone", "good"])[1] == "good"
+    assert gd.ask("k", b"", "p", models=["gone", "good"])[1] == "good" and asked == ["gone", "good", "good"]
+    import pytest
+    with pytest.raises(gd.DirectorWait):            # the clip waits; the rules director doesn't take it
+        gd.ask("k", b"", "p", models=["gone", "empty"])

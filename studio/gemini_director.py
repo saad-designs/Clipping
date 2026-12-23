@@ -35,7 +35,12 @@ API = "https://generativelanguage.googleapis.com/v1beta/interactions"
 API_REVISION = "2026-05-20"
 # Best first. Free tier: each model has its own daily request limit (20/day for the top ones),
 # so the chain is also how a busy day gets more requests in.
-MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+# Checked on the user's key on Dec 23: 3.7-flash and 3.5-flash share the quota of 3.8 and 3.6, so they add nothing;
+# neon and carbon have no free tier; Gemma takes video only without sound and was always overloaded.
+GOOD = ["gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"]
+LIGHT = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+MODELS = GOOD + LIGHT
+CHECK_MODELS = ["gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", *LIGHT]     # keep the top models for planning edits
 EDIT_TYPES = ["reaction", "story", "conversation", "punchline", "gameplay", "stunt_or_fail", "reveal", "wholesome", "rant", "other"]
 _exhausted: dict[str, float] = {}      # model -> time it ran out of free quota (skip it for a while)
 _busy: dict[str, float] = {}           # model -> time it was still overloaded after retries
@@ -222,7 +227,7 @@ REEL_SYSTEM = """You are the editing manager of a short-form sports channel. You
 
 1. WATCH. Go play by play. Read the score graphic near the bottom, the clock, jersey names and numbers; listen to the commentators. The scout note comes from a tiny copy: check it, never repeat it unless you see or hear it yourself. The reel jumps between plays: note the exact second each play starts and ends.
 
-2. FACTS ARE SACRED. Names, teams, scores, period, order of events must be right. Name a player only if a commentator says the name at that play, or you can read the jersey number and the ROSTERS give the name. That goes for the defender too: "over X" only if you can see that X is the one jumping with the dunker. Standing nearby isn't enough. Never claim what the clip doesn't show ("game winner", "record", "40 points") . A plain true hook beats an exciting false one. Not sure = leave it out.
+2. FACTS ARE SACRED. Names, teams, scores, period, order of events must be right. Name a player only if a commentator says the name at that play, or you can read the jersey number and the ROSTERS give the name. Never name the defender ("over X", "sur X") unless the commentators name them at that play: every model that guessed it from the picture got it wrong. Never claim what the clip doesn't show ("game winner", "record", "40 points") . A plain true hook beats an exciting false one. Not sure = leave it out.
 
 3. JUDGE. Post only if a fan would stop for it: a play worth replaying, a run that tells a story, a star taking over, a tense finish. An ordinary basket, a play you can hardly see, a clip mainly about an injury or a fight = post: false, with the reason. 5 = average, 8+ = genuinely good.
 
@@ -366,6 +371,11 @@ def ask(key: str, video: bytes, prompt: str, models: list[str] | None = None,
                 _busy[model] = time.time()
                 errors.append(f"{model}: {'no connection' if _is_network(e) else 'busy'}")
                 continue
+            if "HTTP 404" in str(e):          # Google retired it: carry on without it, look again tomorrow
+                log.warning("%s isn't available any more", model)
+                _exhausted[model] = time.time() + 86400 - 3600
+                errors.append(f"{model}: not available")
+                continue
             hard_error = True
             errors.append(f"{model}: {type(e).__name__}: {str(e)[:160]}")
             if "API key" in str(e) or "HTTP 401" in str(e) or "HTTP 403" in str(e):
@@ -472,8 +482,8 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
 def plan_raw(ctx: dict, clip_path, key: str) -> dict:
     video = proxy(Path(clip_path))
     reel = footage.is_footage(ctx.get("channel"))
-    # the smallest model gets facts wrong (who dunked on whom): a sports clip waits for a better one
-    decision, model = ask(key, video, build_prompt(ctx), models=MODELS[:-1] if reel else None, schema=REEL_SCHEMA if reel else None, system=REEL_SYSTEM if reel else None)
+    # the light models get facts wrong (who dunked on whom): a sports clip waits for a better one
+    decision, model = ask(key, video, build_prompt(ctx), models=GOOD if reel else None, schema=REEL_SCHEMA if reel else None, system=REEL_SYSTEM if reel else None)
     log.info("%s: %s", model, (decision.get("verdict") or {}).get("reason", "")[:160])
     return to_raw(decision, model, ctx)
 
@@ -499,7 +509,7 @@ def check_edit(out_path, plan: dict, campaign: dict, key: str, channel: str = ""
     d, model = ask(key, proxy(Path(out_path)), "WHAT THE EDIT SHOULD DO\n" + json.dumps({
         "campaign_brief": campaign.get("brief", ""), "edit_type": plan.get("edit_type"), "edit_plan": plan.get("edit_plan"),
         "hook": (plan.get("hook") or {}).get("text"), "story": (plan.get("story") or {}).get("beats")}, ensure_ascii=False, indent=1) + ("\n\n" + facts if facts else ""),
-        schema=CHECK_SCHEMA, system=CHECK_SYSTEM + (CHECK_REEL if footage.is_footage(channel) else ""))
+        models=CHECK_MODELS, schema=CHECK_SCHEMA, system=CHECK_SYSTEM + (CHECK_REEL if footage.is_footage(channel) else ""))
     timeline = Timeline(plan["segments"])
     problems = []
     for p in d.get("problems") or []:

@@ -18,7 +18,7 @@ import urllib.request
 log = logging.getLogger("campaign_draft")
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
       "Accept-Language": "en-US,en;q=0.9"}
-TEXT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]   # keep the top model's quota for clips
+TEXT_MODELS = ["gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]   # keep the top model's quota for clips
 CHANNEL_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?(twitch\.tv|kick\.com|youtube\.com)/(@?[\w.-]+)", re.I)
 SKIP_PATHS = {"videos", "watch", "shorts", "channel", "c", "user", "results", "directory", "p", "embed", "clip", "live"}
 
