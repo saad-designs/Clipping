@@ -41,6 +41,7 @@ def clipro(monkeypatch):
             4: ("Knicks vs. Heat - Game Highlights", 608, 1080, 606.0), 5: ("Knicks vs. Heat - Game Highlights", 1920, 1080, 599.0)}
     by_id = {jid(n): v for n, v in info.items()}
     monkeypatch.setattr(footage, "lookup", lambda j: {"title": by_id[j][0], "media": "media:" + j})
+    monkeypatch.setattr(footage, "rosters", lambda st, title: {})
     monkeypatch.setattr(footage, "_probe", lambda m: dict(zip(("width", "height", "duration"), by_id[m[6:]][1:])))
 
 
@@ -138,6 +139,25 @@ def test_prompt_for_reels_is_about_sport_and_language():
     text = gemini_director.build_prompt(ctx())
     assert "French" in text and "webcam" not in text and "Celtics vs. Spurs" in text
     assert "streamer" not in str(gemini_director.REEL_SCHEMA).lower()
+
+
+ROSTER = {"San Antonio Spurs": {"2": "Dylan Harper", "5": "Stephon Castle", "1": "Victor Wembanyama"},
+          "Boston Celtics": {"8": "Ron Harper Jr.", "13": "Paul George"}}
+
+
+def test_a_name_that_was_said_cannot_be_swapped():
+    c = {**ctx(), "roster": ROSTER}
+    fixes = [{"at": 5, "heard": "Dylan Harper", "correct": "Stephon Castle"}, {"at": 6, "heard": "Victor Ryan Bagnamas", "correct": "Victor Wembanyama"}]
+    assert [f["correct"] for f in director.validate(raw(caption_fixes=fixes), c)["caption_fixes"]] == ["Victor Wembanyama"]
+    assert footage.named("Harper marque, De Wembanyama à George", ROSTER) == ["Victor Wembanyama", "Paul George"]     # two Harpers: not sure which
+
+
+def test_names_nobody_says_are_flagged():
+    words = [Word(5, 5.4, "Dylan"), Word(5.4, 5.8, "Harper"), Word(5.9, 6, "!")]
+    plan = lambda hook: director.check_names(director.validate(raw(hook={"text": hook}), ctx()), words, ROSTER)
+    assert plan("Dylan Harper au dunk")["names_unsure"] == []
+    bad = plan("Stephon Castle au dunk")
+    assert bad["names_unsure"] == ["Stephon Castle"]
 
 
 def test_cta_closes_the_clip():

@@ -388,10 +388,12 @@ class Worker:
         try:
             duration, has_audio = probe(src)
             words, meta = clip["words"], dict(clip["meta"])
+            reel = footage.is_footage(clip["channel"])
+            roster = footage.rosters(self.store, meta.get("vod_title") or "") if reel else {}
             if not words and has_audio:      # empty = nothing said, or whisper failed last time: try again
                 self.status = f"#{cid}: transcribing"
                 ws, lang = transcribe.transcribe_full(src, transcribe.best_model(s.get("whisper_model") or "small", camp.get("language")),
-                                                      camp.get("language") or s.get("language"), hint=". ".join([meta["vod_title"], ", ".join(meta["names"])]) if meta.get("names") else "") \
+                                                      camp.get("language") or s.get("language"), hint=". ".join([meta.get("vod_title") or "", ", ".join(footage.players(roster) or meta.get("names") or [])]) if reel else "") \
                     if has_audio else ([], None)
                 words = [[round(w.start, 2), round(w.end, 2), w.text] for w in ws]
                 meta["language"] = lang
@@ -418,6 +420,7 @@ class Worker:
                 ctx = director.build_context({**meta, "channel": clip["channel"]}, camp, word_objs, fc, duration,
                                              self.store.recent_styles(camp["name"]), clip["notes"], clip["plan"],
                                              meta.get("loudness"), meta.get("language"), self.store.recent_hooks(camp["name"]))
+                ctx["roster"] = roster
                 from studio import learn
                 ctx["lessons"] = learn.lessons(self.store, camp["name"])     # what the user disliked before
                 try:
@@ -457,6 +460,8 @@ class Worker:
             render(plan)
             if directed and s.get("gemini_api_key"):
                 plan = self._check_and_fix(cid, clip, camp, ctx, src, out, plan, s, render)
+            if roster and directed:
+                plan = director.check_names(plan, word_objs, roster)
             self.store.update_clip(cid, status="review", plan=plan, out_path=str(out), lock_plan=0, notes="")
             log.info("clip #%s ready for review (%s, %s)", cid, plan["layout"], plan.get("source"))
         except Exception as e:
@@ -470,7 +475,8 @@ class Worker:
         Never blocks a clip: if Gemini is busy, the first edit goes to Review, marked as not checked."""
         self.status = f"#{cid}: director is checking the edit"
         try:
-            check = gemini_director.check_edit(out, plan, camp, s["gemini_api_key"], clip["channel"])
+            check = gemini_director.check_edit(out, plan, camp, s["gemini_api_key"], clip["channel"],
+                                                facts=gemini_director.facts(ctx))
         except Exception as e:
             log.info("clip #%s: edit not checked (%s)", cid, str(e)[:160])
             return {**plan, "check": {"done": False}}

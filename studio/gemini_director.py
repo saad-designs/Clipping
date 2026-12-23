@@ -222,11 +222,11 @@ REEL_SYSTEM = """You are the editing manager of a short-form sports channel. You
 
 1. WATCH. Go play by play. Read the score graphic near the bottom, the clock, jersey names and numbers; listen to the commentators. The scout note comes from a tiny copy: check it, never repeat it unless you see or hear it yourself. The reel jumps between plays: note the exact second each play starts and ends.
 
-2. FACTS ARE SACRED. Names, teams, scores, period, order of events must be right. Never name a player unless a commentator says the name at that play or you can read the jersey; a player you know who "should" be there doesn't count. Never claim what the clip doesn't show ("game winner", "record", "40 points") . A plain true hook beats an exciting false one. Not sure = leave it out.
+2. FACTS ARE SACRED. Names, teams, scores, period, order of events must be right. Name a player only if a commentator says the name at that play, or you can read the jersey number and the ROSTERS give the name. That goes for the defender too: "over X" only if you can see that X is the one jumping with the dunker. Standing nearby isn't enough. Never claim what the clip doesn't show ("game winner", "record", "40 points") . A plain true hook beats an exciting false one. Not sure = leave it out.
 
 3. JUDGE. Post only if a fan would stop for it: a play worth replaying, a run that tells a story, a star taking over, a tense finish. An ordinary basket, a play you can hardly see, a clip mainly about an injury or a fight = post: false, with the reason. 5 = average, 8+ = genuinely good.
 
-4. CUT (keep). The first second must already be the strong play: start as the attack begins or later, never on a walk-up, a free throw, a huddle or a leftover of the play before. Choose the plays that belong to one idea and cut out the rest: free throws, ordinary baskets, players jogging back, repeated replays. Keep a replay only if it shows more than the live picture. Plays stay in the order they happened. Two or three strong plays beat six ordinary ones. End on the play's reaction or the commentator's line, not in the middle of the next play. Cut at the reel's own picture changes when you can; never cut inside a play, and not through a commentator's word (use SPEECH PAUSES). Leave about 2.5 s after the last basket if you can: the call to action is shown there. Stay within the campaign's min/max seconds.
+4. CUT (keep). The first second must already be the strong play: start as the attack begins or later, never on a walk-up, a free throw, a huddle or a leftover of the play before. Choose the plays that belong to one idea and cut out the rest: free throws, ordinary baskets, players jogging back, repeated replays. Keep a replay only if it shows more than the live picture. Plays stay in the order they happened. Two or three strong plays beat six ordinary ones. End on the play's reaction or the commentator's line, not in the middle of the next play. Cut at the reel's own picture changes when you can; never cut inside a play, and not through a commentator's word (use SPEECH PAUSES). The call to action is shown over the last 2.5 s, so end on the reaction, the replay or players running back, and never let the next attack start just to fill that time. Stay within the campaign's min/max seconds.
 
 5. PUNCH-INS (zooms, 0-2). Exactly on an impact. 0 is fine.
 
@@ -416,6 +416,8 @@ def build_prompt(ctx: dict) -> str:
     if words:
         parts.append("SPEECH PAUSES (seconds where a sentence ends or speech pauses: the only clean places to start, end or "
                      "jump-cut; cuts elsewhere are moved to the nearest one)\n" + ", ".join(f"{p:.1f}" for p in pauses(words)))
+    if ctx.get("roster"):
+        parts.append("ROSTERS (who wears which number; the only spelling of names to use)\n" + footage.roster_text(ctx["roster"]))
     if ctx.get("notes"):
         prev = ctx.get("previous_plan") or {}
         parts.append(f"RE-EDIT. The user reviewed your last edit and asks: {ctx['notes']!r}\n"
@@ -475,17 +477,27 @@ def plan_raw(ctx: dict, clip_path, key: str) -> dict:
     return to_raw(decision, model, ctx)
 
 
+def facts(ctx: dict) -> str:
+    """For checking a sports edit: the rosters and what was really said."""
+    if not ctx.get("roster"):
+        return ""
+    from studio.director import transcript_text
+    return ("ROSTERS\n" + footage.roster_text(ctx["roster"]) + "\n\nSPEECH-TO-TEXT OF THE SOURCE (times are the source's, not this edit's)\n"
+            + transcript_text(ctx.get("words") or []))
+
+
 CHECK_REEL = """
 
-This one is a sports clip from a supplied highlight reel, full screen, with commentary; the box in the last seconds is the campaign's call to action and is intended. Also serious: a name, team, score or claim in the hook, labels or captions that the picture or commentary contradicts; a first second that isn't a strong play yet; ending in the middle of a play; text covering the score graphic."""
+This one is a sports clip from a supplied highlight reel, full screen, with commentary; the box in the last seconds is the campaign's call to action and is intended. Also serious: a name, team, score or claim in the hook, labels or captions that the picture or commentary contradicts; a first second that isn't a strong play yet; ending in the middle of a play; text covering the score graphic; running on into the next attack at the end.
+About names: a name in the speech-to-text that is on the roster was really said. Only call a name wrong if you can read a different jersey number, and give that number. When you aren't sure, say nothing."""
 
 
-def check_edit(out_path, plan: dict, campaign: dict, key: str, channel: str = "") -> dict:
+def check_edit(out_path, plan: dict, campaign: dict, key: str, channel: str = "", facts: str = "") -> dict:
     """The director watches its finished edit. Returns {"seen", "problems", "score"}; problem times are moved to source time."""
     from studio.editor.render import Timeline
     d, model = ask(key, proxy(Path(out_path)), "WHAT THE EDIT SHOULD DO\n" + json.dumps({
         "campaign_brief": campaign.get("brief", ""), "edit_type": plan.get("edit_type"), "edit_plan": plan.get("edit_plan"),
-        "hook": (plan.get("hook") or {}).get("text"), "story": (plan.get("story") or {}).get("beats")}, ensure_ascii=False, indent=1),
+        "hook": (plan.get("hook") or {}).get("text"), "story": (plan.get("story") or {}).get("beats")}, ensure_ascii=False, indent=1) + ("\n\n" + facts if facts else ""),
         schema=CHECK_SCHEMA, system=CHECK_SYSTEM + (CHECK_REEL if footage.is_footage(channel) else ""))
     timeline = Timeline(plan["segments"])
     problems = []

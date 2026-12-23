@@ -21,8 +21,10 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -174,6 +176,68 @@ def next_reels(store, camp: dict, seen: set) -> tuple[list[dict], list[str]]:
 
 def key(vid: str, camp: dict) -> str:
     return f"{PLATFORM}:{vid}:{camp['name']}"
+
+
+# ----------------------------------------------------------------------------- who plays
+ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams"
+
+
+def _json(url: str) -> dict:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+        return json.load(r)
+
+
+def rosters(store, title: str) -> dict[str, dict[str, str]]:
+    """{team: {jersey number: player}} for the NBA teams in a reel's title. The director mixes up players
+    without it (it once turned a correct Dylan Harper into Stephon Castle). {} if it can't be found."""
+    memo_file = store.root / "footage" / "rosters.json"
+    try:
+        memo = json.loads(memo_file.read_text(encoding="utf-8")) if memo_file.exists() else {}
+        out, changed = {}, False
+        teams = memo.get("teams") or {}
+        if not teams:
+            teams = {t["team"]["displayName"]: t["team"]["id"] for t in _json(ESPN)["sports"][0]["leagues"][0]["teams"]}
+            memo["teams"], changed = teams, True
+        for name, tid in teams.items():
+            if name.lower() not in title.lower():
+                continue
+            have = memo.get(name) or {}
+            if time.time() - have.get("at", 0) > 3 * 86400:
+                try:
+                    have = {"at": time.time(), "players": {a.get("jersey") or "?": a["displayName"] for a in _json(f"{ESPN}/{tid}/roster")["athletes"]}}
+                    memo[name], changed = have, True
+                except Exception as e:
+                    log.warning("no fresh roster for %s: %s", name, e)
+            if have.get("players"):
+                out[name] = have["players"]
+        if changed:
+            memo_file.parent.mkdir(exist_ok=True)
+            memo_file.write_text(json.dumps(memo, indent=1, ensure_ascii=False), encoding="utf-8")
+        return out
+    except Exception as e:
+        log.warning("no rosters for %s: %s", title, e)
+        return {}
+
+
+def roster_text(found: dict) -> str:
+    return "\n".join(f"{team}: " + ", ".join(f"#{n} {p}" for n, p in players.items()) for team, players in found.items())
+
+
+def players(found: dict) -> list[str]:
+    return [p for team in (found or {}).values() for p in team.values()]
+
+
+def plain(s: str) -> str:
+    s = "".join(c for c in unicodedata.normalize("NFD", s.lower()) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", s.replace("'", "").replace("’", "")).strip()
+
+
+def named(text: str, found: dict) -> list[str]:
+    """Roster players a text names, by full name, or by a last name only one of them has."""
+    everyone, t = players(found), f" {plain(text)} "
+    last = lambda p: plain(p).removesuffix(" jr").split(" ", 1)[-1]
+    count = Counter(last(p) for p in everyone)
+    return [p for p in everyone if f" {plain(p)} " in t or (count[last(p)] == 1 and f" {last(p)} " in t)]
 
 
 # ----------------------------------------------------------------------------- video

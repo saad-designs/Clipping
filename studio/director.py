@@ -302,6 +302,9 @@ def validate(raw: dict, ctx: dict) -> dict:
     fixes = [{"at": _num(f.get("at"), -1), "heard": str(f.get("heard") or ""), "correct": str(f.get("correct") or "").strip()}
              for f in raw.get("_caption_fixes") or [] if isinstance(f, dict) and f.get("heard") and str(f.get("correct") or "").strip()
              and str(f["correct"]).strip().lower() != str(f["heard"]).strip().lower()][:40]
+    if ctx.get("roster"):       # a player's name that was heard stays: the director may only repair spelling
+        fixes = [f for f in fixes if not footage.named(f["heard"], ctx["roster"])
+                 or footage.named(f["heard"], ctx["roster"]) == footage.named(f["correct"], ctx["roster"])]
     labels = [{"from": round(_num(n.get("from"), -1), 2), "to": round(_num(n.get("to"), -1), 2), "text": str(n.get("text")).strip()[:40],
                "spot": n.get("spot") if n.get("spot") in shots_mod.SPOTS else "top"}
               for n in raw.get("_on_screen_text") or [] if isinstance(n, dict) and str(n.get("text") or "").strip()
@@ -549,6 +552,17 @@ def streamer_words(words: list[Word], plan: dict) -> list[Word]:
     if not other:
         return words
     return [w for w in words if not any(a <= (w.start + w.end) / 2 <= b for a, b in other)]
+
+
+def check_names(plan: dict, words: list[Word], roster: dict) -> dict:
+    """Every player the hook, labels or post text name should be named by the commentators in the clip.
+    If not, it may still be right (a jersey number), so it's put in front of the user, not removed."""
+    a, b = plan["segments"][0][0] - 3, plan["segments"][-1][1] + 3
+    said = footage.named(" ".join(w.text for w in fix_words(words, plan.get("caption_fixes")) if a <= w.start <= b), roster)
+    text = " | ".join([(plan.get("hook") or {}).get("text") or "", plan["post"]["title"], plan["post"]["caption"],
+                       *[n["text"] for n in plan.get("on_screen_text") or []]])
+    unsure = [p for p in footage.named(text, roster) if p not in said]
+    return {**plan, "names_unsure": unsure}
 
 
 def plan(ctx: dict, clip_path, settings: dict) -> dict:

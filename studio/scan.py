@@ -144,12 +144,14 @@ def hints(a: float, b: float, chat: list, viewer_clips: list, heatmap: list | No
 
 
 def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str, lessons: str = "",
-               reel: str = "") -> dict:
+               reel: str = "", roster: str = "") -> dict:
     prompt = (f"CAMPAIGN: {campaign.get('name')}\nBRIEF:\n{campaign.get('brief', '')}\n\n"
               f"STREAMER: {streamer} (pronoun: {campaign.get('pronoun') or 'they'})\n\n"
               f"HINTS (chat and viewer clips are weak signals for small streams; trust what you see and hear):\n{hint}")
     if reel:
         prompt = f"CAMPAIGN: {campaign.get('name')}\nBRIEF:\n{campaign.get('brief', '')}\n\nTHIS REEL: {reel}"
+        if roster:
+            prompt += f"\n\nROSTERS (jersey numbers; a number you read or a name you hear decides who it is)\n{roster}"
     if lessons:
         prompt += "\n\nMOMENTS THE USER TURNED DOWN BEFORE (don't pick moments like these):\n" + lessons
     decision, model = gd.ask(key, video, prompt, schema=SCAN_SCHEMA, system=REEL_SYSTEM if reel else SCAN_SYSTEM)
@@ -191,7 +193,7 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
                     real_a = hls_section(url, a, b, raw)
                     video = tiny(raw)
             res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips, v.get("heatmap")), taught,
-                             **({"reel": v["title"]} if reel else {}))
+                             **({"reel": v["title"], "roster": footage.roster_text(footage.rosters(store, v["title"]))} if reel else {}))
             cache[k] = {"offset": real_a, "summary": res.get("summary", ""), "moments": res.get("moments") or [],
                         "model": res.get("_model"), "at": time.time()}
             cache_file.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")
