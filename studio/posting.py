@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from studio import postcopy
+from studio import postcopy, submit
 from studio.post_services import PLATFORMS, Busy, PostError, services
 
 log = logging.getLogger("posting")
@@ -56,7 +56,8 @@ def guess_platforms(camp: dict) -> list[str]:
 
 def submit_minutes(camp: dict) -> int:
     """How soon after posting the link must be handed in; 0 = no limit. Content Rewards: always 30."""
-    return int(camp.get("submit_minutes") or 0) or (30 if re.search(r"(^|[/.])contentrewards\.com", camp.get("url") or "") else 0)
+    on_cr = submit.page_of(camp) or re.search(r"(^|[/.])contentrewards\.com", camp.get("url") or "")
+    return int(camp.get("submit_minutes") or 0) or (30 if on_cr else 0)
 
 
 def hours_ok(camp: dict, ts: float) -> bool:
@@ -72,6 +73,7 @@ class Poster:
     def __init__(self, store, worker):
         self.store, self.worker = store, worker
         self.lock = threading.RLock()          # one change to the posts table's plans at a time
+        self.submitter = submit.Submitter(store, self)
         self.status = ""
         self.pause: dict[str, tuple[float, str]] = {}       # service -> (until, why)
         self._stop, self._wake = threading.Event(), threading.Event()
@@ -93,6 +95,10 @@ class Poster:
                 self.tick()
             except Exception:
                 log.exception("posting")
+            try:
+                self.submitter.tick()
+            except Exception:
+                log.exception("handing in links")
             self.status = ""
             self._wake.wait(timeout=60)
             self._wake.clear()
@@ -267,6 +273,7 @@ class Poster:
     # ---- is it live? ------------------------------------------------------------------
     def check(self, now: float, svcs: dict) -> None:
         accounts = {a["id"]: a for a in self.accounts()}
+        limited = {c["name"] for c in self.store.campaigns() if submit_minutes(c)}
         for name, svc in svcs.items():
             if self.pause.get(name, (0, ""))[0] > now:
                 continue
@@ -296,6 +303,8 @@ class Poster:
             for r in due:
                 g = got.get(r["service_id"])
                 wait = CHECKS[min(r["checks"] + 1, len(CHECKS) - 1)]
+                if r["campaign"] in limited and now - r["due"] < 1800:
+                    wait = min(wait, 240)       # the link is needed while it still counts
                 if g is None or g["state"] == "waiting":
                     self.update(r["id"], checks=r["checks"] + 1, retry_at=now + wait, error=(g or {}).get("error"))
                 elif g["state"] == "posted":
@@ -396,20 +405,21 @@ class Poster:
         for r in self.rows("status!='posted' OR posted_at>? ORDER BY COALESCE(due, 9e12), created, id", (now - 14 * 86400,)):
             clip, camp = self.store.clip(r["clip_id"]) or {}, camps.get(r["campaign"]) or {}
             mins = submit_minutes(camp)
-            out.append({k: r[k] for k in ("id", "clip_id", "campaign", "platform", "status", "due", "url", "error", "posted_at", "submitted_at")}
+            out.append({k: r[k] for k in ("id", "clip_id", "campaign", "platform", "status", "due", "url", "error", "posted_at", "submitted_at", "submit_state", "submit_note")}
                        | {"account": (accounts.get(r["account"]) or {}).get("name") or "account not connected",
                           "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",
-                          "submit_url": camp.get("url") or "", "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None})
+                          "submit_url": (submit.page_of(camp) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None})
         setup = []
         for c in camps.values():
             if c["active"]:
                 want = platforms_of(c)
-                setup.append({"name": c["name"], "slug": c["slug"], "platforms": want,
+                setup.append({"name": c["name"], "slug": c["slug"], "platforms": want, "submit_page": bool(submit.page_of(c)), "auto_submit": bool(c.get("auto_submit")),
                               "missing": [p for p in want if not (c.get("accounts") or {}).get(p)],
                               "accounts": {p: (accounts.get(a) or {}).get("name") or "not connected" for p, a in (c.get("accounts") or {}).items() if p in want}})
         return {"on": bool(s.get("posting_on")), "every": s.get("post_every_minutes"), "per_day": s.get("post_per_account_day"),
                 "keys": {n: bool(s.get(f"{n}_api_key")) for n in ("buffer", "zernio")}, "accounts": list(accounts.values()),
                 "accounts_at": s.get("posting_accounts_at"), "posts": out, "campaigns": setup, "status": self.status,
+                "submit_test": self.submitter.test, "addon_dir": str(Path(submit.__file__).parent / "chrome_extension"),
                 "paused": [{"service": k, "until": t, "why": w} for k, (t, w) in self.pause.items() if t > now]}
 
     def to_submit(self) -> int:
@@ -431,6 +441,9 @@ class Poster:
             elif len(names) > 1:
                 out.append(("warn", f"{a['name']} is used by {len(names)} campaigns",
                             f"{', '.join(names)} all post to it. Fine if you meant it, but some campaigns want an account only for them."))
+        late = self.rows("status='posted' AND submitted_at IS NULL AND submit_state IS NOT NULL")
+        if late:
+            out.append(("warn", f"{len(late)} link{'s' if len(late) > 1 else ''} not handed in by the add-on", (late[0]["submit_note"] or "")[:200]))
         failed = self.rows("status='failed'")
         if failed:
             out.append(("warn", f"{len(failed)} post{'s' if len(failed) > 1 else ''} didn't go out", (failed[0]["error"] or "")[:200]))

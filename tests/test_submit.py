@@ -1,0 +1,182 @@
+"""Handing in links on Content Rewards: only when asked for, only in time, never pressed twice."""
+import json
+import time
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from studio import posting, submit
+from studio.app import create_app
+from tests.test_posting import Base
+
+CID = "dd617572-f0f7-4754-8df5-4c0deb81763a"
+PAGE = f"https://contentrewards.com/c/campaigns/{CID}"
+ADDON = Path(submit.__file__).parent / "chrome_extension"
+
+
+class SubmitTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.opened = []
+        self.s = self.p.submitter
+        self.s.opener = self.opened.append
+
+    def live(self, ago=60, url="https://www.instagram.com/reel/abc/", **camp):
+        self.camp(**{"url": "https://reachclipping.com/Sisters", "submit_url": PAGE + "?x=1", "auto_submit": True, **camp})
+        self.clip()
+        self.p.plan()
+        pid = self.p.rows()[-1]["id"]
+        self.p.update(pid, status="posted", posted_at=time.time() - ago, url=url)
+        return pid
+
+    def token(self):
+        return self.opened[-1].split("#loosecut=")[1]
+
+    def test_page(self):
+        self.assertEqual(submit.page_of({"url": PAGE}), (PAGE, CID))
+        for bad in ("https://evil.com/c/campaigns/" + CID, "https://contentrewards.com.evil.com/c/campaigns/" + CID, "https://contentrewards.com/c/home", "", None):
+            self.assertIsNone(submit.page_of({"url": bad}))
+        self.assertEqual(posting.submit_minutes({"url": "https://reachclipping.com/x", "submit_url": PAGE}), 30)
+
+    def test_the_whole_way(self):
+        pid = self.live()
+        self.s.tick()
+        self.assertTrue(self.opened[0].startswith(PAGE + "#loosecut="))
+        self.assertIsNone(self.s.fetch("x" * 32))
+        t = self.token()
+        self.assertEqual(self.s.fetch(t), {"url": "https://www.instagram.com/reel/abc/", "campaign": CID, "test": False})
+        self.assertIsNone(self.s.fetch(t))                      # single use
+        self.assertFalse(self.s.report(t, "done", ""))          # not without pressing first
+        self.assertTrue(self.s.report(t, "pressing", ""))
+        self.assertTrue(self.s.report(t, "done", "Submitted"))
+        r = self.p.row(pid)
+        self.assertEqual((r["submit_state"], bool(r["submitted_at"])), ("done", True))
+        self.s.tick()
+        self.assertEqual(len(self.opened), 1)
+
+    def test_off_unless_asked_too_late_or_no_link(self):
+        self.live(auto_submit=False)
+        self.s.tick()
+        self.assertEqual(self.opened, [])
+        self.camp(slug="lauren", auto_submit=True)
+        self.p.update(1, url=None)
+        self.s.tick()
+        self.assertEqual((self.opened, self.p.row(1)["submit_state"]), ([], None))
+        self.p.update(1, url="https://x", posted_at=time.time() - 1790)
+        self.s.tick()
+        self.assertEqual((self.opened, self.p.row(1)["submit_state"]), ([], "failed"))
+        self.assertTrue(any("not handed in" in t for _, t, _ in self.p.problems()))
+
+    def test_no_answer_is_tried_once_more_but_never_after_pressing(self):
+        self.live()
+        now = time.time()
+        for i in range(4):
+            self.s.tick(now + i * 200)
+        self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (2, "failed"))
+        self.p.update(1, submit_state=None, submit_tries=0, posted_at=now)
+        self.s.tick(now)
+        self.s.fetch(self.token())
+        self.s.report(self.token(), "pressing", "")
+        self.s.tick(now + 300)
+        self.assertEqual((len(self.opened), self.p.row(1)["submit_state"], self.p.row(1)["submitted_at"]), (3, "unsure", None))
+        self.s.tick(now + 600)
+        self.assertEqual(len(self.opened), 3)
+
+    def test_handed_in_by_hand_meanwhile(self):
+        self.live()
+        self.s.tick()
+        self.s.fetch(self.token())
+        self.p.update(1, submitted_at=time.time())
+        self.assertFalse(self.s.report(self.token(), "pressing", ""))
+
+    def test_api_needs_the_job_number_and_old_databases_get_the_columns(self):
+        app = create_app(self.store, self.worker, start_worker=False)
+        s, c = self.worker.poster.submitter, TestClient(app)
+        s.opener = self.opened.append
+        self.camp(submit_url=PAGE)
+        self.assertEqual(c.post("/api/submitter/test", json={"slug": "lauren"}).status_code, 401)
+        auth = {"Authorization": "Bearer " + app.state.auth.new_token("t")}
+        self.assertEqual(c.post("/api/submitter/test", json={"slug": "lauren"}, headers=auth).status_code, 200)
+        self.assertEqual(c.get("/api/submit/" + "x" * 32).status_code, 404)
+        self.assertTrue(c.get("/api/submit/" + self.token()).json()["test"])
+        self.assertEqual(c.post("/api/submit/" + self.token(), json={"state": "tested"}).status_code, 200)
+        self.assertEqual(c.get("/api/posting", headers=auth).json()["submit_test"]["state"], "ok")
+
+
+FORM = """<main><button id=o onclick="document.querySelector('#d').hidden=false">Submit clip</button><div role=dialog>Chat</div>
+<div role=dialog id=d hidden><p>Clip link</p><input type=url placeholder=x>%s
+<span role=checkbox aria-checked=false id=t style="display:inline-block;width:9px;height:9px"></span>
+<label>I've read the submission requirements and accept that my submission may be auto-rejected.</label>
+<button onclick="d.hidden=true">Cancel</button><button id=g disabled>Submit clip</button><b id=m></b></div><i id=toast></i></main>
+<script>const d=document.querySelector('#d'),g=document.querySelector('#g'),t=document.querySelector('#t'),i=d.querySelector('input');let v='';
+i.addEventListener('input',()=>{v=i.value;up()});t.onclick=()=>{t.setAttribute('aria-checked','true');up()};function up(){g.disabled=!(v&&t.getAttribute('aria-checked')==='true')}
+g.onclick=()=>{window.sent=(window.sent||[]).concat(v);const a='%s';if(a){document.querySelector('#toast').textContent=a}d.hidden=true}</script>"""
+FORM2 = """<main><button onclick="document.querySelector('#d').hidden=false">Submit clip</button><div role=dialog id=d hidden>
+<div id=in><label><input type=url aria-label="Clip link"></label><p>Not already submitted to a campaign</p>%s
+<label><input type=checkbox id=t style="width:1px;height:1px">I've read the requirements and accept that non-compliant clips may be auto-rejected.</label>
+<button id=g>Submit clip</button></div><p id=m></p></div></main>
+<script>g.onclick=()=>{if(!t.checked)return;window.sent=(window.sent||[]).concat(d.querySelector('input').value);const a='%s';m.textContent=a;if(!/^Too/.test(a))document.querySelector('#in').remove()}</script>"""
+STUB = "window.log=[];window.chrome={runtime:{sendMessage:async m=>{log.push(m);return m.type==='job'?%s:{ok:true}}}};"
+
+
+class AddonTests(unittest.TestCase):
+    """The add-on's real script, in a real browser, on a copy of Content Rewards' form."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import sync_playwright
+            cls.pw = sync_playwright().start()
+        except Exception as e:
+            raise unittest.SkipTest(f"playwright: {e}")
+        for ch in ("msedge", "chrome"):
+            try:
+                cls.browser = cls.pw.chromium.launch(channel=ch)
+                return
+            except Exception:
+                pass
+        cls.pw.stop()
+        raise unittest.SkipTest("no browser")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def run_addon(self, extra="", answer="Clip submitted", test=False, form=FORM, frag="#loosecut=" + "a" * 32):
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=form % (extra, answer)))
+        page.goto(PAGE + frag)
+        page.evaluate(STUB % json.dumps({"url": "https://www.instagram.com/reel/abc/", "campaign": CID, "test": test}))
+        page.add_script_tag(content=(ADDON / "submit.js").read_text())
+        page.wait_for_timeout(600)
+        if frag:
+            page.wait_for_function("log.some(m=>m.type==='report'&&m.state!=='pressing')", timeout=20000)
+        return page.evaluate("({log:log.filter(m=>m.type==='report').map(m=>[m.state,m.note||'']),sent:window.sent||[],closed:log.some(m=>m.type==='close'),hash:location.hash})")
+
+    def test_submits_once_and_reports(self):
+        r = self.run_addon()
+        self.assertEqual((r["log"], r["sent"], r["closed"], r["hash"]),
+                         ([["pressing", ""], ["done", "Clip submitted"]], ["https://www.instagram.com/reel/abc/"], True, ""))
+
+    def test_the_form_on_the_campaigns_own_page(self):
+        r = self.run_addon(form=FORM2)
+        self.assertEqual((r["log"][-1], r["sent"]), (["done", "Clip submitted"], ["https://www.instagram.com/reel/abc/"]))
+        r = self.run_addon(form=FORM2, test=True)
+        self.assertEqual((r["log"], r["sent"]), ([["tested", ""]], []))
+        r = self.run_addon(form=FORM2, answer="This was already submitted")
+        self.assertEqual(r["log"][-1][0], "unsure")
+
+    def test_refusal_is_not_called_done(self):
+        self.assertEqual(self.run_addon(answer="This clip was already submitted")["log"][-1][0], "unsure")
+
+    def test_test_mode_and_changed_form_submit_nothing(self):
+        r = self.run_addon(test=True)
+        self.assertEqual((r["log"], r["sent"]), ([["tested", ""]], []))
+        r = self.run_addon(extra="<input type=text placeholder='Your phone'>")
+        self.assertEqual((r["log"][0][0], r["sent"], r["closed"]), ("failed", [], False))
+
+    def test_does_nothing_on_a_normal_visit(self):
+        r = self.run_addon(frag="")
+        self.assertEqual((r["log"], r["sent"]), ([], []))

@@ -1222,6 +1222,8 @@ function campaignForm(c, saved = !!c) {
       <div class="grid-f">${["from", "to"].map((w, i) => `<label class="f">${i ? "Until" : "Post only from"} <select name="hours_${w}"><option value="">Any time</option>${[...Array(24).keys()].map((h) => `<option value="${h}" ${c?.post_hours?.[i] === h ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select></label>`).join("")}
         <label class="f">Hand in links within (min) <input type="number" name="submit_minutes" min="0" value="${v("submit_minutes", 0)}"></label></div>
       <p style="margin:0;color:var(--muted);font-size:12.5px">Hours are this PC's clock. Content Rewards takes links only within 30 minutes of posting, so its clips go out only while this PC is on.</p>
+      <label class="f">Campaign page on Content Rewards <span class="hint">Only if the link at the top goes to another site. It starts with https://contentrewards.com/c/campaigns/</span><input name="submit_url" value="${v("submit_url")}" placeholder="https://contentrewards.com/c/campaigns/..."></label>
+      <label class="chk"><input type="checkbox" name="auto_submit" ${c?.auto_submit ? "checked" : ""}> Hand in links for me. I've read this campaign's requirements, and Loose Cut may tick Content Rewards' “I've read the submission requirements” box for every clip (needs the Chrome add-on, see Posting)</label>
       <label class="chk"><input type="checkbox" name="paid_label" ${c?.paid_label !== false ? "checked" : ""}> TikTok “Paid partnership” label (TikTok requires it on content you're paid for)</label>`)}
     ${sec("Style", "Leave on “director decides” for clips that don't all look the same.", `<div class="grid-f">
       <label class="f">Layout <select name="layout"><option value="">Director decides</option>${Object.entries(LAYOUTS).map(([k, l]) => `<option value="${k}" ${c?.layout === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -1252,7 +1254,7 @@ function readCampaign() {
     brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale"),
     platforms: Object.keys(PLAT).filter((k) => fd.get("plat_" + k)), accounts: Object.fromEntries(Object.keys(PLAT).map((k) => [k, fd.get("acc_" + k)]).filter(([, v]) => v)),
     post_hours: fd.get("hours_from") !== "" && fd.get("hours_to") !== "" ? [+fd.get("hours_from"), +fd.get("hours_to")] : null,
-    submit_minutes: +fd.get("submit_minutes") || 0, paid_label: !!fd.get("paid_label"),
+    submit_minutes: +fd.get("submit_minutes") || 0, paid_label: !!fd.get("paid_label"), submit_url: String(fd.get("submit_url") || "").trim(), auto_submit: !!fd.get("auto_submit"),
     platform_tags: Object.fromEntries(Object.keys(PLAT).map((k) => [k, String(fd.get("ptag_" + k) || "").trim()]).filter(([, v]) => v)) };
 }
 function openPicker(row) {
@@ -1323,7 +1325,7 @@ async function renderPosting(out) {
   const card = (t, n, sub, body) => `<div class="card" style="margin-top:18px"><div class="card-head"><h2>${t}</h2><span class="chip">${n}</span></div>${sub ? `<p style="margin:0 0 10px;color:var(--muted)">${sub}</p>` : ""}${body}</div>`;
   const late = (x) => { if (!x.submit_by) return ""; const m = Math.round((x.submit_by - now) / 60); return ` · <b style="color:var(--${m > 10 ? "warn" : "bad"})">${m > 0 ? `hand in within ${m} min` : "the hand-in time is over"}</b>`; };
   const ready = p.campaigns.some((c) => Object.keys(c.accounts).length);
-  out.html = `<div class="page-head"><div><h1>Posting</h1><p>${p.on ? `<b style="color:var(--fg)">On.</b> One approved clip goes out every ${p.every} min, taking turns between your accounts. They're scheduled up to 12 hours ahead, so they go out even if this PC is off.` : "Off. Approved clips wait in Ready to upload."}${p.status ? `<br>Right now: ${esc(p.status)}` : ""}</p></div>
+  out.html = `<div class="page-head"><div><h1>Posting</h1><p>${p.on ? `<b style="color:var(--fg)">On.</b> One approved clip goes out every ${p.every} min, taking turns between your accounts. They go out even if this PC is off, except when a campaign in line wants its links within minutes: then only while it's on.` : "Off. Approved clips wait in Ready to upload."}${p.status ? `<br>Right now: ${esc(p.status)}` : ""}</p></div>
       <div class="head-actions">${p.on ? `<button id="post-off" class="bad">${icon("x", "sm")}Stop and cancel scheduled posts</button>` : `<button id="post-on" class="primary" ${ready ? "" : "disabled title=\"Connect accounts and pick them for a campaign first\""}>${icon("play", "sm")}Turn on automatic posting</button>`}</div></div>
     ${p.paused.map((x) => `<div class="note warn" style="margin-bottom:10px"><b>${x.service === "buffer" ? "Buffer" : "Zernio"} is on hold until ${clock(x.until)}</b><br>${esc(x.why)}. It goes on by itself.</div>`).join("")}
     <div class="card"><div class="card-head"><h2>Campaigns</h2></div><div class="list">${p.campaigns.map((c) => `<div class="li"><div class="grow"><div class="t">${esc(c.name)}</div>
@@ -1332,12 +1334,14 @@ async function renderPosting(out) {
     ${links.length ? card("Hand in these links", links.length, "These clips are live. Paste each link into the campaign's page, then press Handed in.", `<div class="list">${links.map((x) => row(x, `<div class="head-actions">
         ${x.url ? `<button class="sm" data-plink="${esc(x.url)}">${icon("copy", "sm")}Copy link</button><a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : `<span class="chip">Link not known yet</span>`}
         ${/^https?:/.test(x.submit_url) ? `<a class="btn sm" href="${esc(x.submit_url)}" target="_blank" rel="noopener noreferrer">Campaign page</a>` : ""}
-        <button class="sm good" data-pact="submitted">${icon("check", "sm")}Handed in</button></div>`, ` · live ${ago(x.posted_at)}${late(x)}`)).join("")}</div>
+        ${x.submit_state === "failed" && x.auto_submit && x.submit_by > now ? `<button class="sm" data-pact="submit_again">${icon("refresh", "sm")}Try again</button>` : ""}
+        <button class="sm good" data-pact="submitted">${icon("check", "sm")}Handed in</button></div>`, ` · live ${ago(x.posted_at)}${late(x)}${x.submit_note ? `<br><span style="color:var(--${x.submit_state ? "bad" : "warn"})">${esc(x.submit_note)}</span>` : x.auto_submit && !x.submit_state ? "<br>Loose Cut hands this one in" : ""}`)).join("")}</div>
         ${window.Notification?.permission === "default" ? `<button class="sm" id="post-notify" style="margin-top:12px">Notify me on this PC when a clip goes live</button>` : ""}`) : ""}
     ${failed.length ? card("Didn't go out", failed.length, "", `<div class="list">${failed.map((x) => row(x, `<button class="sm" data-pact="retry">${icon("refresh", "sm")}Try again</button>`, `<br><span style="color:var(--bad)">${esc(x.error)}</span>`)).join("")}</div>`) : ""}
     ${next.length ? card("Scheduled", next.length, "Changing, rejecting or marking one of these posted cancels its scheduled post.", `<div class="list">${next.map((x) => row(x, `<span class="chip info">${x.status === "sending" ? "Being handed over" : dayTime(x.due)}</span>`, x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>`) : ""}
     ${wait.length ? card("In line", wait.length, p.on ? "" : "These go out once posting is on: oldest first, taking turns between accounts.", `<div class="list">${wait.slice(0, 30).map((x) => row(x, "", x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>${wait.length > 30 ? `<p style="margin:10px 0 0;color:var(--muted)">and ${wait.length - 30} more</p>` : ""}`) : ""}
     ${done.length ? card("Live, link handed in (last 14 days)", done.length, "", `<div class="list">${done.map((x) => row(x, x.url ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : "", ` · ${ago(x.posted_at)}`)).join("")}</div>`) : ""}
+    ${submitCard(p)}
     <form id="postform" class="card form-card" style="margin-top:18px">
       <div class="section"><div class="sh"><h2>Accounts and pace</h2><p>TikTok and YouTube only let approved services post publicly, so clips go through Buffer (3 accounts free) and Zernio (2 accounts free). Make an account there, connect your social accounts on their website, then paste each API key here. Never paste it anywhere else.</p></div>
       <div class="grid-f"><label class="f">Buffer API key <span class="hint"><a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener noreferrer">Get it on Buffer</a>. Give it access to account, posts and assets.</span><input name="buffer_api_key" value="${esc(s.buffer_api_key)}" autocomplete="off"></label>
@@ -1346,6 +1350,17 @@ async function renderPosting(out) {
         <label class="f">At most per account in 24 h <span class="hint">TikTok allows about 15 through these services.</span><input type="number" name="post_per_account_day" min="1" max="100" value="${esc(s.post_per_account_day)}"></label></div>
       <div class="list">${p.accounts.map((a) => `<div class="li"><span class="dot ${a.problem ? "" : "ok"}"></span><div class="grow"><div class="t">${esc(a.name)}</div><div class="s" style="white-space:normal">${PLAT[a.platform][0]} on ${a.service === "buffer" ? "Buffer" : "Zernio"}${a.problem ? ` · <span style="color:var(--bad)">${esc(a.problem)}</span>` : ""}</div></div></div>`).join("") || `<p style="margin:0;color:var(--muted)">No accounts yet.</p>`}</div></div>
       <div class="savebar"><button type="button" id="post-accounts" class="ghost" style="margin-right:auto" ${p.keys.buffer || p.keys.zernio ? "" : "disabled"}>${icon("refresh", "sm")}Refresh accounts</button><button class="primary" type="submit">${icon("check", "sm")}Save</button></div></form>`;
+}
+function submitCard(p) {         // the Chrome add-on that hands in links on Content Rewards
+  const v = document.documentElement.dataset.submitter, t = p.submit_test || {}, camps = p.campaigns.filter((c) => c.submit_page);
+  const result = t.state === "running" ? `Testing ${esc(t.campaign)}: Chrome opens the page now. This takes up to 3 minutes if the add-on doesn't answer.` : t.state === "ok" ? `Test passed ${ago(t.at)}: the page opened and the link box works. Nothing was submitted.` : t.state === "failed" ? `Test failed ${ago(t.at)}: ${esc(t.note)}` : "";
+  if (t.state === "running") setTimeout(() => location.hash === "#posting" && !document.activeElement?.closest("#postform") && render(), 5000);
+  return `<div class="card" style="margin-top:18px"><div class="card-head"><h2>Hand in links automatically</h2><span class="chip ${v ? "good" : ""}">${v ? "Add-on installed" : "Add-on not found in this browser"}</span></div>
+    <p style="margin:0 0 10px;color:var(--muted)">When a clip goes live, Loose Cut opens the campaign's page in your Chrome, puts in the link, submits it and closes the tab. Chrome must be signed in to Content Rewards. Turn it on per campaign, under Set up.</p>
+    ${v ? "" : `<ol style="margin:0 0 12px;padding-left:20px;line-height:1.7"><li>In Chrome, open <b>chrome://extensions</b> and switch on <b>Developer mode</b> (top right).</li><li>Press <b>Load unpacked</b> and pick this folder: <code>${esc(p.addon_dir)}</code> <button class="sm" data-plink="${esc(p.addon_dir)}">${icon("copy", "sm")}Copy</button></li><li>Reload this page in Chrome.</li></ol>`}
+    ${result ? `<div class="note ${t.state === "failed" ? "warn" : ""}" style="margin-bottom:10px">${result}</div>` : ""}
+    <div class="list">${camps.map((c) => `<div class="li"><div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${c.auto_submit ? "Links are handed in for you" : "Off: you hand in the links"}</div></div>
+      <button class="sm" data-subtest="${esc(c.slug)}" ${t.state === "running" ? "disabled" : ""}>Test</button><button class="sm" data-setcamp="${esc(c.slug)}">Set up</button></div>`).join("") || "No active campaign has a Content Rewards page yet. Add it under Set up."}</div></div>`;
 }
 function confirmPosting() {
   const p = cache.posting, n = p.posts.filter((x) => x.status === "waiting").length;
@@ -1366,7 +1381,8 @@ async function postingClick(b) {
   if (b.id === "post-accounts") { b.disabled = true; const r = await act(() => api("/api/posting/accounts", { method: "POST" }));
     if (r) toast(r.errors.length ? r.errors.join(" · ") : `${r.accounts.length} account${r.accounts.length === 1 ? "" : "s"} connected`, { error: r.errors.length > 0 }); return render(); }
   if (b.id === "post-notify") { await Notification.requestPermission(); return render(); }
-  if (b.dataset.plink) return copy(b.dataset.plink, "Link copied");
+  if (b.dataset.plink) return copy(b.dataset.plink, "Copied");
+  if (b.dataset.subtest) { await act(() => api("/api/submitter/test", { method: "POST", body: { slug: b.dataset.subtest } })); return render(); }
   if (b.dataset.setcamp) { editing = b.dataset.setcamp; location.hash = "#campaigns"; return; }
   if (b.dataset.pact) { await act(() => api("/api/posting/row", { method: "POST", body: { id: +b.closest("[data-pid]").dataset.pid, action: b.dataset.pact } })); refreshState().catch(() => {}); return render(); }
 }
@@ -1542,7 +1558,7 @@ document.addEventListener("click", async (e) => {
     if (await act(() => api("/api/restart", { method: "POST" }), "Restarting…")) waitForRestart();
     return;
   }
-  if (page === "posting") { const r = postingClick(b); if (b.id || b.dataset.plink || b.dataset.setcamp || b.dataset.pact) return r; }
+  if (page === "posting") { const r = postingClick(b); if (b.id || b.dataset.plink || b.dataset.subtest || b.dataset.setcamp || b.dataset.pact) return r; }
   if (b.id === "sweepnow") { await act(() => api("/api/sweep", { method: "POST" }), "Checking for finished streams…"); setTimeout(render, 1500); return; }
   if (b.id === "syncnow") { const r = await act(() => api("/api/sync", { method: "POST" })); if (r) toast(r.error ? r.error : `${r.new} new clip(s) added`); return; }
   if (b.dataset.qtab) { queueTab = b.dataset.qtab; return render(); }

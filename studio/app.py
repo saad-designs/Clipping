@@ -78,6 +78,15 @@ class PostRow(BaseModel):
     action: str
 
 
+class Report(BaseModel):
+    state: str
+    note: str = ""
+
+
+class Slug(BaseModel):
+    slug: str
+
+
 class NewPassword(BaseModel):
     password: str
     sign_out_others: bool = False
@@ -747,10 +756,38 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
                 poster.retry(body.id)
             elif body.action in ("submitted", "unsubmitted"):
                 poster.update(body.id, submitted_at=_now() if body.action == "submitted" else None)
+            elif body.action == "submit_again":
+                poster.update(body.id, submit_state=None, submit_note=None, submit_tries=0)
+                poster.wake()
             else:
                 raise PostError(f"unknown action {body.action}")
         except PostError as e:
             raise HTTPException(409, str(e))
+        return {"ok": True}
+
+    @app.post("/api/submitter/test")
+    def submit_test(body: Slug):
+        camp = store.campaign(body.slug)
+        if not camp:
+            raise HTTPException(404, "no such campaign")
+        try:
+            poster.submitter.start_test(camp)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True}
+
+    # The Chrome add-on: no login, but a one-time job number that only this PC's Chrome was given.
+    @app.get("/api/submit/{token}")
+    def submit_job(token: str):
+        job = poster.submitter.fetch(token)
+        if not job:
+            raise HTTPException(404, "no such job")
+        return job
+
+    @app.post("/api/submit/{token}")
+    def submit_report(token: str, body: Report):
+        if not poster.submitter.report(token, body.state, body.note):
+            raise HTTPException(409, "no such job")
         return {"ok": True}
 
     # ---- updates + health -------------------------------------------------------

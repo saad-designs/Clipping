@@ -271,7 +271,16 @@ The user wants approved clips posted without doing it by hand. TikTok and YouTub
 - Campaign fields: `platforms`, `accounts`, `post_hours`, `submit_minutes`, `paid_label` (TikTok only: the services offer no such label for YouTube, and for Instagram only Zernio with a Facebook login). A caption missing `required_text` isn't posted.
 - Posting page: on/off, links to hand in to the campaign (with the time left), failed, scheduled, in line, API keys.
 - Buffer's free plan allows about 1,000 requests a month per account: accounts are cached, and "is it live?" is asked once for all due posts. Don't add polling.
-- Buffer is linked (loose.cut on Instagram, TikTok, YouTube) and assigned to Foltyn and Gabby; Lauren needs her own account, so she stays by hand. Upload, create and delete were checked on real Buffer with private drafts on all three platforms. **No live post has gone out yet; Zernio isn't connected and is only tested against a fake server.**
+- Buffer is linked (loose.cut on Instagram, TikTok, YouTube). Upload, create and delete were checked on real Buffer with private drafts on all three platforms. **No live post has gone out yet; Zernio isn't connected and is only tested against a fake server.**
+
+## 9g. Links handed in on Content Rewards (Dec 23)
+Content Rewards takes a link only **within 30 minutes of posting**, from an account linked there (loose.cut on Instagram, TikTok and YouTube is). It has no API for creators; their terms neither allow nor ban a tool for your own links.
+- `studio/submit.py` (`Submitter`, run by the posting thread) opens the campaign's page in the user's own Chrome with a one-time job number (`#loosecut=<token>`). The add-on in `studio/chrome_extension/` gets the link from `/api/submit/<token>` (no login, the token is the key), fills it in, ticks the requirements box, submits, reports back and closes the tab.
+- Only for campaigns with `auto_submit` (the user turns it on and confirms having read the requirements) and a page on contentrewards.com (`url` or `submit_url`). A form with fields the add-on doesn't know is left alone. No answer = one more try; after Submit was pressed never again ("unsure": look on Content Rewards).
+- Two submit forms exist: Home (drawn tick box, Cancel) and the campaign's page (plain checkbox, no Cancel). The add-on handles both; `tests/test_submit.py` runs its real script on copies of both.
+- With such a campaign in line, clips are handed to Buffer only 15 minutes ahead (`posting.SOON`), so they go out only while the PC is on.
+- **Not done yet:** the user has to load the add-on in Chrome (Posting page explains it, with a Test button). No real link has been submitted by it, so what Content Rewards shows after Submit is still a guess (`submit.js`, `bad`).
+- State on Dec 23: Foltyn and Gabby ended and are paused, their 88 clips were taken out (files in `studio_data/deleted_2026-12-23` until the user says to erase them). Reach's page says Lauren's campaign ended too.
 
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.

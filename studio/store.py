@@ -34,6 +34,8 @@ CAMPAIGN_DEFAULTS = {
     "accounts": {},                      # which account per platform: {"instagram": "buffer:<id>"}. Only the user picks these
     "post_hours": None,                  # only post between these hours: [9, 23]; None = any time
     "submit_minutes": 0,                 # links must be handed in within N minutes of posting; 0 = no limit
+    "submit_url": "",                    # the campaign's page on contentrewards.com, if `url` is another site
+    "auto_submit": False,                # hand in links there through the Chrome add-on (studio/submit.py); only the user turns it on
     "paid_label": True,                  # TikTok's "Paid partnership" label
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they
     "games": [],                         # only clip these games (Twitch category / stream title); [] = any
@@ -110,6 +112,10 @@ class Store:
         self.db = sqlite3.connect(self.root / "studio.db", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(posts)")}
+        for col, kind in (("submit_state", "TEXT"), ("submit_note", "TEXT"), ("submit_tries", "INTEGER NOT NULL DEFAULT 0")):
+            if col not in have:         # done | unsure | failed; NULL = not tried or trying
+                self.db.execute(f"ALTER TABLE posts ADD COLUMN {col} {kind}")
         self.db.commit()
         self.relocate()
 

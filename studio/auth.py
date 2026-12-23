@@ -152,7 +152,7 @@ class Auth:
 
     # ---- the request check
     def allowed(self, path: str, query: dict, headers: dict) -> bool:
-        if not path.startswith("/api/") or path in PUBLIC:
+        if not path.startswith("/api/") or path in PUBLIC or path.startswith("/api/submit/"):   # /api/submit/<one-time job number>
             return True
         auth = headers.get("authorization", "")
         if auth.lower().startswith("bearer ") and self.valid(auth[7:].strip()):
