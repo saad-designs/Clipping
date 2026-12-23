@@ -292,6 +292,15 @@ ClipHaus' "NBA FRANCE" campaign (client Prime Video Sport France) hands out clip
 - Campaign `cta` is now always put in the caption (several separated by `|`, varied per clip); `cta_on_clip` shows it over the last 2.5 seconds.
 - Campaign rules that software can't meet: half of each post's views must come from France, and each post needs 2,000 views.
 
+## 9i. "The streamer must fill the frame": YourRAGE (Dec 23)
+Reach's YourRAGE campaign ($10,000 pool, until 22 January) bans split screen: he must fill the frame, so gameplay or a page with a small webcam is rejected. Viewer clips are mostly that, so they can't be trusted on their own.
+- Campaign field `full_camera`: `studio/fullcam.py` has a light Gemini model sort Twitch's 200 preview pictures of a stream (camera / shared / other) in one request, cached in `studio_data/scans/<vod>.camera.json`. Two in a row are needed. Checked by eye on three streams: only stray single pictures were wrong.
+- The scout watches at most 4 pieces per stream (8 for "Find more clips"), picked by viewer clips and chat speed. Chat is sampled every 2 minutes: reading all of a 10-hour chat took 13 minutes.
+- Scout and director get the rule as a hard rule, and `director.validate` turns every shot into `fill`, whatever was planned.
+- Pool money: nothing is paid under 250,000 approved views in total, and each clip needs 500. At least half of the audience must be from the USA, Canada, Australia, the UK or New Zealand.
+- State Dec 23: only the Twitch channel is set up (his YouTube is already edited video). No accounts picked, `auto_submit` off. X is allowed too, but posting there is by hand.
+- The Samsung campaign was set up and dropped the same day; its clips and files are deleted, nothing was posted.
+
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
    - If it's a git checkout: `git fetch origin ccr-8c9d8d98-0303s9 && git checkout ccr-8c9d8d98-0303s9 && git pull`.
