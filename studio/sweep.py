@@ -300,13 +300,16 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
                   allowed, on_status, avoid: tuple = (), min_score: int | None = None) -> tuple[list[dict], list]:
     """The director watches the (game) parts of the stream and picks the moments itself."""
     from studio import scan
-    chat = vod.twitch_chat(v["id"]) if ch["platform"] == "twitch" else []
+    solo = bool(camp.get("full_camera")) and ch["platform"] == "twitch"
+    chat = vod.twitch_chat(v["id"]) if ch["platform"] == "twitch" and not solo else []
     ranges = allowed if allowed is not None else [(0.0, v["duration"])]
     mine = [c for c in clips if (c.get("video") or {}).get("id") == v["id"] and c.get("videoOffsetSeconds") is not None]
-    if camp.get("full_camera") and ch["platform"] == "twitch":
+    if solo:
         on_status(f"looking for the full-camera parts of {ch['login']}'s stream")
         ranges = fullcam.intersect(allowed, fullcam.ranges(store, key, v))
-        pieces = fullcam.best_pieces(scan.chunks(ranges), chat, mine, fullcam.MAX_PIECES * (2 if avoid else 1))     # "find more" looks further
+        parts = scan.chunks(ranges)
+        chat = fullcam.chat_of(v["id"], parts)
+        pieces = fullcam.best_pieces(parts, chat, mine, fullcam.MAX_PIECES * (2 if avoid else 1))     # "find more" looks further
         found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status, pieces)
     else:
         found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status)

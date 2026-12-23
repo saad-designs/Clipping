@@ -120,6 +120,15 @@ def intersect(a: list[tuple[float, float]] | None, b: list[tuple[float, float]])
     return [(max(p, r), min(q, s)) for p, q in a for r, s in b if min(q, s) - max(p, r) >= MIN_PART]
 
 
+def chat_of(vod_id: str, parts: list[tuple[float, float]]) -> list:
+    """The chat of just these parts: paging through all of a big 10-hour chat takes over ten minutes."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from studio import vod
+    with ThreadPoolExecutor(4) as ex:
+        return sorted(set().union(*ex.map(lambda p: vod.twitch_chat(vod_id, int(p[0]), int(p[1])), parts)))
+
+
 def best_pieces(parts: list[tuple[float, float]], chat: list, viewer_clips: list, most: int = MAX_PIECES) -> list[tuple[float, float]]:
     """The pieces where the most happened: clips viewers made count most, then how busy chat was."""
     if len(parts) <= most:
