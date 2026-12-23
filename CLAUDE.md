@@ -280,7 +280,7 @@ Content Rewards takes a link only **within 30 minutes of posting**, from an acco
 - Two submit forms exist: Home (drawn tick box, Cancel) and the campaign's page (plain checkbox, no Cancel). The add-on handles both; `tests/test_submit.py` runs its real script on copies of both.
 - With such a campaign in line, clips are handed to Buffer only 15 minutes ahead (`posting.SOON`), so they go out only while the PC is on.
 - **Not done yet:** the user has to load the add-on in Chrome (Posting page explains it, with a Test button). No real link has been submitted by it, so what Content Rewards shows after Submit is still a guess (`submit.js`, `bad`).
-- State on Dec 23: Foltyn and Gabby ended and are paused, their 88 clips were taken out (files in `studio_data/deleted_2026-12-23` until the user says to erase them). Reach's page says Lauren's campaign ended too.
+- State on Dec 23: Foltyn and Gabby ended and are paused, their 88 clips were taken out and their files erased. Reach's page says Lauren's campaign ended too.
 
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
