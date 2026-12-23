@@ -1174,7 +1174,7 @@ function assetRow(c, kind, label, accept) {
     ${has ? `<button type="button" class="sm ghost" data-remove="${kind}">Remove</button>` : ""}</div>`;
 }
 function moreBox(c) {
-  if (!c?.channels?.length) return "";
+  if (!c?.channels?.length && !c?.footage?.length) return "";
   const busy = (cache.state?.worker || "").match(/checking|looking for more|finding the best|downloading moment|director is watching/);
   return `<div class="card" style="margin-bottom:18px"><div class="card-head"><h2>Find more clips</h2></div>
     <p style="margin:0 0 12px;color:var(--muted)">Takes the next-best moments from streams already checked (no extra Gemini use), then older streams that were never checked. New clips go through the normal edit and land in Review.</p>
@@ -1204,15 +1204,19 @@ function campaignForm(c, saved = !!c) {
       <div><button type="button" id="addchan" class="sm">${icon("plus", "sm")}Add streamer</button></div>
       <label class="f">Only these games <span class="hint">Comma-separated, as Twitch names them. Only parts of a stream showing one of these get clipped. Empty = any game.</span>
         <input name="games" value="${esc((c?.games || []).join(", "))}" placeholder="e.g. Grand Theft Auto VI, GTA"></label>`)}
+    ${sec("Supplied footage", "For campaigns that give you highlight videos instead of a streamer.", `<label class="f">Highlight links <span class="hint">clipro.tv links, newest game first. Loose Cut takes the next game whenever fewer than 8 clips wait for you. Two links of the same game count as one.</span>
+        <textarea name="footage" rows="4" placeholder="https://clipro.tv/player?publishJobID=...">${esc((c?.footage || []).join("\n"))}</textarea></label>
+      <div class="grid-f"><label class="f">Language <span class="hint">Of the commentary, hooks and captions</span><select name="language">${[["", "Find out per clip"], ["en", "English"], ["fr", "French"], ["de", "German"], ["es", "Spanish"], ["it", "Italian"], ["pt", "Portuguese"], ["nl", "Dutch"], ["pl", "Polish"], ["tr", "Turkish"]].map(([k, l]) => `<option value="${k}" ${(c?.language || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>`)}
     ${sec("Clip rules", "", `<div class="grid-f">
       <label class="f">Min length (s) <input type="number" name="min_seconds" value="${v("min_seconds", 15)}"></label>
       <label class="f">Max length (s) <input type="number" name="max_seconds" value="${v("max_seconds", 60)}"></label>
       <label class="f">Target length (s) <input type="number" name="target_seconds" value="${v("target_seconds", 32)}"></label>
       <label class="f">Clips per stream <input type="number" name="clips_per_stream" min="1" max="15" value="${v("clips_per_stream", 5)}"></label></div>
       <div class="grid-f"><label class="f span-2">Required hashtags / mentions <span class="hint">Added to every caption, on every platform.</span><input name="required_text" value="${esc((c?.required_text || []).join(" "))}" placeholder="#ad @brand"></label>
-        <label class="f">Call to action <span class="hint">&nbsp;</span><input name="cta" value="${v("cta")}" placeholder="Link in bio"></label></div>
+        <label class="f">Call to action <span class="hint">Added to every caption. Several: separate them with |</span><input name="cta" value="${v("cta")}" placeholder="Link in bio"></label></div>
       <div class="f" style="gap:8px"><span style="font-size:12.5px;font-weight:600;color:var(--fg-2)">Tag on the first line, per platform <span class="hint" style="font-weight:400;color:var(--muted)">For campaigns that want a different @ on each app. Fill these in and every clip gets its own caption for each platform, with that tag as the first line.</span></span>
         <div class="grid-f">${Object.entries(PLAT).map(([k, [l]]) => `<label class="f">${l} <input name="ptag_${k}" value="${esc(c?.platform_tags?.[k] || "")}" placeholder="@handle"></label>`).join("")}</div></div>
+      <label class="chk"><input type="checkbox" name="cta_on_clip" ${c?.cta_on_clip ? "checked" : ""}> Show the call to action in the last seconds of the clip too</label>
       <label class="f">Not allowed <input name="banned" value="${v("banned")}" placeholder="e.g. no swearing in captions, no competitor logos"></label>`)}
     ${sec("Posting", `Where approved clips go. An account is only used for this campaign if you pick it here. Connect accounts under <a href="#posting">Posting</a>.`, `<div class="grid-f">${Object.entries(PLAT).map(([k, [l]]) => {
         const accs = (cache.posting?.accounts || []).filter((a) => a.platform === k), cur = c?.accounts?.[k] || "";
@@ -1249,7 +1253,7 @@ function readCampaign() {
   return { ...c, slug: c.slug, name: fd.get("name"), url: fd.get("url"), brief: fd.get("brief"), active: fd.get("active") === "true",
     channels: chans, min_seconds: +fd.get("min_seconds"), max_seconds: +fd.get("max_seconds"), target_seconds: +fd.get("target_seconds"), clips_per_stream: +fd.get("clips_per_stream") || 5,
     games: String(fd.get("games") || "").split(",").map((g) => g.trim()).filter(Boolean),
-    required_text: String(fd.get("required_text") || "").split(/\s+/).filter(Boolean), cta: fd.get("cta"), banned: fd.get("banned"),
+    required_text: String(fd.get("required_text") || "").split(/\s+/).filter(Boolean), cta: fd.get("cta"), cta_on_clip: !!fd.get("cta_on_clip"), footage: String(fd.get("footage") || "").trim(), language: fd.get("language") || "", banned: fd.get("banned"),
     layout: fd.get("layout") || null, caption_style: fd.get("caption_style") || null, hook: fd.get("hook") === "true", pronoun: fd.get("pronoun") || "they",
     brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale"),
     platforms: Object.keys(PLAT).filter((k) => fd.get("plat_" + k)), accounts: Object.fromEntries(Object.keys(PLAT).map((k) => [k, fd.get("acc_" + k)]).filter(([, v]) => v)),

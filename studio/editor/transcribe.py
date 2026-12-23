@@ -79,8 +79,38 @@ def load_audio(path) -> "np.ndarray":
     return np.frombuffer(raw, dtype=np.float32)
 
 
-def transcribe_full(path, model: str = "small", language: str | None = None) -> tuple[list[Word], str | None]:
-    """Words plus the spoken language whisper detected (e.g. "en", "de")."""
+TURBO = "large-v3-turbo"      # 1.6 GB; much better with names and with languages other than English
+
+
+def best_model(name: str, language: str | None) -> str:
+    """The small model is fine for English. For other languages take the big one, once it's on this PC."""
+    if not language or language == "en" or name != "small":
+        return name
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        return TURBO if isinstance(try_to_load_from_cache("mobiuslabsgmbh/faster-whisper-large-v3-turbo", "model.bin"), str) else name
+    except Exception:
+        return name
+
+
+def join_pieces(tokens: list[tuple[float, float, str]]) -> list[Word]:
+    """Whisper splits "l'Espagnol" and "ving-deux" into pieces; a piece without a space in front
+    belongs to the word before it."""
+    out: list[Word] = []
+    for start, end, raw in tokens:
+        text = raw.strip()
+        if not text:
+            continue
+        glued = raw[:1] in "'’-" or (raw[:1] != " " and out and out[-1].text[-1:] in "'’-")
+        if out and glued and start - out[-1].end < 0.3:
+            out[-1] = Word(out[-1].start, end, out[-1].text + text)
+        else:
+            out.append(Word(start, end, text))
+    return out
+
+
+def transcribe_full(path, model: str = "small", language: str | None = None, hint: str = "") -> tuple[list[Word], str | None]:
+    """Words plus the spoken language whisper detected (e.g. "en", "de"). `hint`: names to expect."""
     if not available():
         log.warning("faster-whisper not installed: no captions (pip install faster-whisper)")
         return [], language
@@ -88,8 +118,9 @@ def transcribe_full(path, model: str = "small", language: str | None = None) -> 
         audio = load_audio(path)
         if audio.size == 0:
             return [], language
-        segments, info = _run(model, audio, language=language, word_timestamps=True, vad_filter=True, beam_size=5)
-        words = [Word(float(w.start), float(w.end), w.word.strip()) for s in segments for w in (s.words or []) if w.word.strip()]
+        segments, info = _run(model, audio, language=language, word_timestamps=True, vad_filter=True, beam_size=5,
+                              **({"initial_prompt": hint} if hint else {}))
+        words = join_pieces([(float(w.start), float(w.end), w.word) for s in segments for w in s.words or []])
         return words, getattr(info, "language", None) or language
     except Exception as e:   # a missing model download, a corrupt file: still make the clip
         log.warning("transcription failed (%s): clip will have no captions", e)

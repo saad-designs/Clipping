@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shared.hype_tokens import is_noise
-from studio import vod
+from studio import footage, vod
 from watcher import audio
 from watcher.scorer import phrase
 
@@ -284,6 +284,9 @@ def _youtube_chat(url: str, workdir: Path) -> list:
 
 def _audio_scores(platform: str, v: dict, workdir: Path) -> list:
     """Audio loudness of a small copy (audio-only or the lowest quality)."""
+    if v.get("file"):
+        loud = audio.analyze(Path(v["file"]), 0, timeout=1800)
+        return vod.score_without_chat(loud, [], v["duration"])
     src = workdir / f"audio_{v['id']}.m4a"
     fmt = "bestaudio[abr<=160]/worstaudio/worst"
     subprocess.run(["yt-dlp", "-q", "--no-warnings", "-f", fmt, "-x", "--audio-format", "m4a", "-o", str(src), v["url"]],
@@ -399,12 +402,16 @@ def clip_vod(store, camp: dict, ch: dict, v: dict, clips: list, top: int, on_sta
     s = store.settings()
     if ch["platform"] == "twitch":       # before spending Gemini requests on it
         media_url(v["url"])               # raises NoPicture
-    if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick", "youtube"):
+    supplied = ch["platform"] == footage.PLATFORM
+    if s.get("director") == "gemini" and s.get("gemini_api_key") and ch["platform"] in ("twitch", "kick", "youtube", footage.PLATFORM):
         moments, chat = scout_moments(store, s["gemini_api_key"], ch, camp, v, clips, top, allowed, on_status, avoid, min_score)
     else:
+        if supplied:
+            footage.download(store, v, on_status)
         with tempfile.TemporaryDirectory() as tmp:
-            moments, chat = pick_moments(ch["platform"], v, clips, top, Path(tmp), allowed, avoid)
-    m3u8 = (v.get("m3u8") or media_url(v["url"])) if moments and ch["platform"] != "youtube" else None
+            moments, chat = pick_moments(ch["platform"], v if not supplied else {**v, "file": str(footage.local(store, v))}, clips, top, Path(tmp), allowed, avoid)
+    m3u8 = (v.get("m3u8") or media_url(v["url"])) if moments and ch["platform"] != "youtube" and not supplied else None
+    reel = footage.local(store, v) if supplied else None
     have = {Path(c["src_path"]).name for c in store.clips(limit=5000) if c["campaign"] == camp["name"]}
     clips_dir = store.root / "clips"
     n = 0
@@ -416,6 +423,8 @@ def clip_vod(store, camp: dict, ch: dict, v: dict, clips: list, top: int, on_sta
         start, stop = window(m)
         if ch["platform"] == "youtube":   # DASH, not HLS: let yt-dlp cut it
             real_start = _ytdlp_section(v["url"], start, stop, out)
+        elif supplied:
+            real_start = footage.cut(reel if reel.exists() else footage.media_url(v["url"]), start, min(stop, v["duration"]), out)
         else:
             real_start = hls_section(m3u8, start, stop, out)
         sig = {"z_hype": min(m["score"], 30), "top_chat": top_chat(chat, m["at"]) if chat else []}
@@ -426,6 +435,8 @@ def clip_vod(store, camp: dict, ch: dict, v: dict, clips: list, top: int, on_sta
             meta["scout"] = {**m["scout"], "start": round(m["start"] - real_start, 1),
                              "peak": round(m["at"] - real_start, 1), "end": round(m["end"] - real_start, 1)}
         n += 1 if store.add_clip(camp["name"], str(out), key, "vod", None, meta) else 0
+    if supplied:
+        reel.unlink(missing_ok=True)      # 680 MB; anything needed later is cut from the link
     return n
 
 
@@ -437,6 +448,16 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
         if not camp["active"]:
             continue
         top = int(camp.get("clips_per_stream") or 5)
+        try:
+            supplied, problems = footage.next_reels(store, camp, seen)
+            result["errors"] += [f"{camp['name']}: {p}" for p in problems]
+            for v in supplied:
+                result["new_clips"] += clip_vod(store, camp, v["channel"], v, [], top, on_status)
+                store.mark_vod(footage.key(v["id"], camp))
+                result["vods"] += 1
+        except Exception as e:
+            log.exception("supplied footage failed for %s", camp["name"])
+            result["errors"].append(f"{camp['name']}: {type(e).__name__}: {str(e)[:200]}")
         for ch in camp["channels"]:
             key = f"{ch['platform']}:{ch['login']}"
             since = max(store.last_sweep(key), time.time() - max_age_days * 86400)
@@ -473,6 +494,12 @@ def more(store, campaign: str, want: int = 3, days: float = 14.0, on_status=lamb
     result = {"new_clips": 0, "vods": 0, "errors": []}
     seen = set(store.seen_vods())
     found = []
+    if camp.get("footage"):
+        supplied, problems = footage.reels(store, camp)
+        result["errors"] += problems
+        # reels already looked at first: their next-best moments are known and cost nothing
+        supplied.sort(key=lambda v: not any(footage.key(i, camp) in seen for i in v["ids"]))
+        found += [(v, v["channel"], []) for v in supplied]
     for ch in camp["channels"]:
         key = f"{ch['platform']}:{ch['login']}"
         try:

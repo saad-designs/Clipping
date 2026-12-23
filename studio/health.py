@@ -73,7 +73,7 @@ def problems(store, worker) -> list[dict]:
     if not camps:
         add("info", "No campaigns yet", "Create one in Campaigns: paste the link and press Fill in the form.", "#campaigns")
     for c in camps:
-        if c["active"] and not c["channels"]:
+        if c["active"] and not c["channels"] and not c["footage"]:
             add("warn", f"{c['name']} has no streamers", "Nothing gets clipped for it. Add streamers in Campaigns.", "#campaigns")
     if s.get("find_mode", "vods") == "vods":
         every = float(s.get("sweep_hours") or 2) * 3600

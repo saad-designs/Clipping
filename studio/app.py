@@ -345,8 +345,8 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         c = store.campaign(slug)
         if not c:
             raise HTTPException(404, "no such campaign")
-        if not c["channels"]:
-            raise HTTPException(400, "This campaign has no streamers yet.")
+        if not c["channels"] and not c["footage"]:
+            raise HTTPException(400, "This campaign has no streamers or footage links yet.")
         try:
             worker.find_more(c["name"], max(1, min(body.want, 20)), max(1, min(body.days, 60)))
         except RuntimeError as e:

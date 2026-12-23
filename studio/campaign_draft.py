@@ -53,7 +53,8 @@ def channels_in(text: str) -> list[dict]:
 
 def quick(text: str) -> dict:
     """What simple rules can find without Gemini."""
-    d: dict = {"channels": channels_in(text)}
+    from studio import footage
+    d: dict = {"channels": channels_in(text), "footage": footage.links(text)}
     tags = list(dict.fromkeys(re.findall(r"(?<![\w#])#[A-Za-z]\w{2,}", text)))
     ats = list(dict.fromkeys(m.rstrip(".") for m in re.findall(r"(?<![\w@/.])@[A-Za-z][\w.]{2,}", text)))
     d["required_text"] = tags + ats[:3]
@@ -81,6 +82,7 @@ SCHEMA = {
         "banned": {"type": "string", "description": "what is not allowed, in one or two sentences"},
         "cta": {"type": "string", "description": "a call to action the campaign wants IN THE POST CAPTION, or empty (bio links etc. go in the brief, not here)"},
         "pronoun": {"type": "string", "enum": ["she", "he", "they"]},
+        "language": {"type": "string", "description": "two-letter code of the language the posts must be in ('fr'), only if the text asks for one"},
         "games": {"type": "array", "items": {"type": "string"}, "description": "only if the campaign is about specific games, the game names as Twitch lists them"},
         "platforms": {"type": "array", "items": {"type": "string"}, "description": "where clips may be posted: TikTok, Instagram Reels, YouTube Shorts..."},
         "missing": {"type": "array", "items": {"type": "string"}, "description": "important things the text doesn't say or hides (e.g. 'rules only visible after joining'), short"},
@@ -154,7 +156,7 @@ def draft(url: str = "", pasted: str = "", key: str = "", lookup: bool = True) -
         raise ValueError(notes[0] if notes else "Paste the campaign link or the brief first.")
     found = quick(text + "\n" + "\n".join(links))
     out = {"url": url.strip(), "channels": found["channels"], "required_text": found["required_text"],
-           "pronoun": found["pronoun"], "brief": pasted.strip() or text[:6000]}
+           "footage": found["footage"], "pronoun": found["pronoun"], "brief": pasted.strip() or text[:6000]}
     for k in ("min_seconds", "max_seconds"):
         if k in found:
             out[k] = found[k]
@@ -167,7 +169,7 @@ def draft(url: str = "", pasted: str = "", key: str = "", lookup: bool = True) -
     else:
         notes.append("No Gemini key in Settings, so only links, hashtags and lengths were filled in. Tidy the brief yourself.")
     if g:
-        out.update({k: g[k] for k in ("name", "brief", "banned", "cta", "pronoun") if g.get(k)})
+        out.update({k: g[k] for k in ("name", "brief", "banned", "cta", "pronoun", "language") if g.get(k)})
         out["games"] = fix_games(g.get("games") or []) if lookup else [x for x in g.get("games") or [] if x.strip()]
         if g.get("required_text"):
             out["required_text"] = list(dict.fromkeys(t.strip() for t in g["required_text"] if t.strip()))
@@ -186,7 +188,7 @@ def draft(url: str = "", pasted: str = "", key: str = "", lookup: bool = True) -
             out["platforms"] = [p for p, w in (("instagram", ("instagram", "reel")), ("youtube", ("youtube", "shorts")), ("tiktok", ("tiktok", "tik tok")))
                                 if any(x in said for x in w)]
         notes += [f"Not on the page: {m}" for m in g.get("missing") or []]
-        if lookup and not out["channels"]:      # guess from the name only when the page names no channel
+        if lookup and not out["channels"] and not out["footage"]:      # guess from the name only when the page names no channel
             for h in list(dict.fromkeys(x.strip().lstrip("@").lower() for x in g.get("handles") or [] if x.strip()))[:4]:
                 for plat, ok in (("twitch", twitch_exists), ("youtube", youtube_exists)):
                     if (plat, h) not in have and ok(h):
@@ -196,7 +198,9 @@ def draft(url: str = "", pasted: str = "", key: str = "", lookup: bool = True) -
     if not out.get("name"):
         m = re.search(r"^(.{3,80}?)(?:\s+Clipping Campaign|\s+—|\s*:|\n)", text.strip())
         out["name"] = (m.group(1) if m else "New campaign").strip().lstrip("$0123456789,. ")
-    if not out["channels"]:
+    if out["footage"]:
+        notes.append(f"{len(out['footage'])} links to supplied highlight videos found: they're under Supplied footage.")
+    elif not out["channels"]:
         notes.append("No streamer channels found: add them under Streamers.")
     out["_notes"] = notes
     return out

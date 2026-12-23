@@ -282,6 +282,14 @@ Content Rewards takes a link only **within 30 minutes of posting**, from an acco
 - **Not done yet:** the user has to load the add-on in Chrome (Posting page explains it, with a Test button). No real link has been submitted by it, so what Content Rewards shows after Submit is still a guess (`submit.js`, `bad`).
 - State on Dec 23: Foltyn and Gabby ended and are paused, their 88 clips were taken out and their files erased. Reach's page says Lauren's campaign ended too.
 
+## 9h. Supplied highlight reels: NBA France (Dec 23)
+ClipHaus' "NBA FRANCE" campaign (client Prime Video Sport France) hands out clipro.tv links instead of a streamer: ~10 minute reels, one per game, with French commentary.
+- `studio/footage.py`: campaign field `footage` (links, newest game first). clipro's public player lookup gives the mp4 (no login). Each game usually has two links, 16:9 and vertical 608x1080 (follows the ball): the vertical one is used. The sweep takes ONE new reel per check, and none while 8 or more clips of the campaign wait. The reel (~680 MB) is downloaded in resumable pieces, scouted, cut, then deleted. "Add a video" takes these links too.
+- Clips from reels have channel `footage:<game>`. That switches scout (`scan.REEL_SYSTEM`) and director (`gemini_director.REEL_SYSTEM`, `REEL_SCHEMA`) to sports: right names and scores, strongest play first, full-height picture, no webcam logic.
+- Campaign `language` ("fr"): forces the transcription language and everything the director writes. Captions in other languages than English use whisper large-v3-turbo if it's on the PC (1.6 GB, download by hand: `transcribe.best_model`), otherwise small, which mangles names.
+- Campaign `cta` is now always put in the caption (several separated by `|`, varied per clip); `cta_on_clip` shows it over the last 2.5 seconds.
+- Campaign rules that software can't meet: half of each post's views must come from France, and each post needs 2,000 views.
+
 ## 10. Next steps (for this local session)
 1. **Update the folder** to the latest `ccr-8c9d8d98-0303s9`.
    - If it's a git checkout: `git fetch origin ccr-8c9d8d98-0303s9 && git checkout ccr-8c9d8d98-0303s9 && git pull`.

@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from studio import director, gemini_director
+from studio import director, footage, gemini_director
 from studio.client import Client, ServerError
 from studio.editor import facecam as facecam_mod
 from studio.editor import render as render_mod
@@ -76,7 +76,9 @@ def extend_clip(store: Store, cid: int, before: float, after: float) -> dict:
     src = Path(clip["src_path"])
     new = src.with_name(src.stem.replace("_long", "") + "_long.mp4")
     tmp = src.with_name(src.stem + ".new.mp4")
-    if "youtube.com" in url or "youtu.be" in url:
+    if footage.is_footage(clip["channel"]):
+        real = footage.cut(footage.media_url(url), start, stop, tmp)
+    elif "youtube.com" in url or "youtu.be" in url:
         real = sweep._ytdlp_section(url, start, stop, tmp)
     else:
         real = sweep.hls_section(sweep.media_url(url), start, stop, tmp)
@@ -267,6 +269,17 @@ class Worker:
             return
         self.status = f"finding the best moments in {job.get('label') or job['source']}"
         try:
+            if footage.links(job["source"]):          # a supplied highlight reel
+                from studio import sweep
+                found, problems = footage.reels(self.store, {**camp, "footage": footage.links(job["source"])})
+                if problems and not found:
+                    raise RuntimeError(problems[0])
+                for v in found:
+                    done = tuple(sweep.clipped_at(self.store, camp["name"], footage.PLATFORM, v["id"]))
+                    sweep.clip_vod(self.store, camp, v["channel"], v, [], job.get("top", 5),
+                                   on_status=lambda m: setattr(self, "status", m), avoid=done)
+                    self.store.mark_vod(footage.key(v["id"], camp))
+                return
             cfg = {"output_dir": self.store.root / "vod_work", "vod": {"top": job.get("top", 5), "min_gap_seconds": 90,
                                                                        "whisper_model": "base"}}
             picks = vod.run(job["source"], "picks", cfg, job.get("top", 5),
@@ -377,7 +390,8 @@ class Worker:
             words, meta = clip["words"], dict(clip["meta"])
             if not words and has_audio:      # empty = nothing said, or whisper failed last time: try again
                 self.status = f"#{cid}: transcribing"
-                ws, lang = transcribe.transcribe_full(src, s.get("whisper_model") or "small", s.get("language")) \
+                ws, lang = transcribe.transcribe_full(src, transcribe.best_model(s.get("whisper_model") or "small", camp.get("language")),
+                                                      camp.get("language") or s.get("language"), hint=meta.get("vod_title") or "") \
                     if has_audio else ([], None)
                 words = [[round(w.start, 2), round(w.end, 2), w.text] for w in ws]
                 meta["language"] = lang
@@ -456,7 +470,7 @@ class Worker:
         Never blocks a clip: if Gemini is busy, the first edit goes to Review, marked as not checked."""
         self.status = f"#{cid}: director is checking the edit"
         try:
-            check = gemini_director.check_edit(out, plan, camp, s["gemini_api_key"])
+            check = gemini_director.check_edit(out, plan, camp, s["gemini_api_key"], clip["channel"])
         except Exception as e:
             log.info("clip #%s: edit not checked (%s)", cid, str(e)[:160])
             return {**plan, "check": {"done": False}}
@@ -481,6 +495,8 @@ class Worker:
 
     def _facecam(self, src: Path, camp: dict, channel: str) -> dict:
         """The campaign's per-channel setting wins: a drawn box, 'none', or automatic detection."""
+        if footage.is_footage(channel):          # a broadcast: no webcam
+            return {"kind": "none", "source": "footage"}
         setting = "auto"
         for ch in camp.get("channels") or []:
             if f"{ch['platform']}:{ch['login']}" == channel:

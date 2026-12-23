@@ -19,6 +19,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from studio import footage
 from studio import gemini_director as gd
 
 log = logging.getLogger("scan")
@@ -58,18 +59,32 @@ NOT worth clipping: ordinary gameplay, driving around, menus, loading, cutscenes
 Be strict. Most minutes of a stream have nothing. It's fine to return no moments. Only list a moment you'd stake your channel on; score honestly (5 = okay, 7 = good, 9+ = rare). Times are seconds from the start of the video you're given. A good Short moment is usually 15-60 seconds from setup to landed reaction. Write every time as MM:SS from the start of this video (e.g. "07:42"), never as minutes with a decimal point. Follow the campaign brief (it says what content counts). Leave out moments where the streamer's camera is frozen, off, or clearly out of sync with their voice."""
 
 
+REEL_SYSTEM = """You are the clip scout for a sports short-form channel. You get a highlight reel of ONE game (about ten minutes, plays already cut back to back, with commentary) and pick the parts that make the best vertical Shorts, 12-40 seconds each, for fans scrolling on their phone.
+
+Every play in the reel is already a highlight, so "a nice basket" is not enough. Look for (strongest first):
+- a play people replay: a poster dunk, a huge block, an ankle breaker, a buzzer beater, a shot from very far, a no-look assist
+- the decisive minutes of a close game: lead changes, the tying shot, the winner, the last seconds
+- one player taking over: two to four of their plays close together in the reel that belong together
+- a play where the commentators or the crowd explode
+A moment can be one play (with its replay and the reaction) or a run of plays that follow each other in the reel and tell one story. The start must be the beginning of the strong play itself: no walking the ball up, no free throws, no dead time before it.
+Leave out injuries, fights and arguments as the subject, betting, and plays you can't see clearly.
+
+Get the facts right: read the score graphic and jersey numbers, listen to the names the commentators say, and write in `what` who does what, for which team, at which score and period. If you can't tell who it is, say "unknown player" instead of guessing.
+Score honestly: 5 = ordinary basket, 7 = good Short, 9+ = the play everyone talks about the next day. Return 4-10 moments that don't overlap. Follow the campaign brief. Write every time as MM:SS from the start of this video."""
+
+
 def low_url(page_url: str) -> str:
     from studio.sweep import media_url
     return media_url(page_url, LOW_FORMAT)
 
 
-def tiny(src: Path, start: float | None = None, length: float | None = None) -> bytes:
+def tiny(src: Path, start: float | None = None, length: float | None = None, width: int = 256) -> bytes:
     """Smallest copy the model can still read: 256 px, 2 fps, mono 32 kbps audio. ~1 MB/min.
     `start`/`length`: take just that part of `src` (YouTube: pieces of one local low-res file)."""
     cut = ([] if start is None else ["-ss", f"{start:.2f}"]) + ([] if length is None else ["-t", f"{length:.2f}"])
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "t.mp4"
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *cut, "-i", str(src), "-vf", "scale=256:-2,fps=2",
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *cut, "-i", str(src), "-vf", f"scale={width}:-2,fps=2",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "34", "-c:a", "aac", "-b:a", "32k", "-ac", "1",
                         "-movflags", "+faststart", str(out)], check=True, capture_output=True, timeout=600)
         return out.read_bytes()
@@ -125,13 +140,16 @@ def hints(a: float, b: float, chat: list, viewer_clips: list, heatmap: list | No
     return "\n".join(lines) or "No chat replay for this part."
 
 
-def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str, lessons: str = "") -> dict:
+def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str, lessons: str = "",
+               reel: str = "") -> dict:
     prompt = (f"CAMPAIGN: {campaign.get('name')}\nBRIEF:\n{campaign.get('brief', '')}\n\n"
               f"STREAMER: {streamer} (pronoun: {campaign.get('pronoun') or 'they'})\n\n"
               f"HINTS (chat and viewer clips are weak signals for small streams; trust what you see and hear):\n{hint}")
+    if reel:
+        prompt = f"CAMPAIGN: {campaign.get('name')}\nBRIEF:\n{campaign.get('brief', '')}\n\nTHIS REEL: {reel}"
     if lessons:
         prompt += "\n\nMOMENTS THE USER TURNED DOWN BEFORE (don't pick moments like these):\n" + lessons
-    decision, model = gd.ask(key, video, prompt, schema=SCAN_SCHEMA, system=SCAN_SYSTEM)
+    decision, model = gd.ask(key, video, prompt, schema=SCAN_SCHEMA, system=REEL_SYSTEM if reel else SCAN_SYSTEM)
     decision["_model"] = model
     return decision
 
@@ -147,6 +165,7 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
     from studio import learn
     taught = learn.lessons(store, campaign.get("name", ""), area="moment") if campaign.get("name") else ""
     youtube = "youtube.com" in v.get("url", "")
+    reel = v.get("channel") if footage.is_footage(f"{(v.get('channel') or {}).get('platform')}:") else None
     low = cache_dir / f"{v['id']}.low.mp4"
     pieces = chunks(ranges)
     found: list[dict] = []
@@ -154,7 +173,11 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
         k = f"{a:.0f}-{b:.0f}"
         if k not in cache:
             on_status(f"director is watching {streamer}'s {'video' if youtube else 'stream'}: part {i}/{len(pieces)}")
-            if youtube:
+            if reel:
+                src = footage.download(store, v, on_status)
+                on_status(f"director is watching {v['title'][:50]}")
+                real_a, video = a, tiny(src, a, b - a, width=360)      # big enough to read the score
+            elif youtube:
                 youtube_low(v["url"], low)
                 real_a, video = a, tiny(low, a, b - a)
             else:
@@ -164,7 +187,8 @@ def scan_vod(store, key: str, v: dict, ranges: list[tuple[float, float]], campai
                     raw = Path(tmp) / "piece.mp4"
                     real_a = hls_section(url, a, b, raw)
                     video = tiny(raw)
-            res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips, v.get("heatmap")), taught)
+            res = scan_piece(key, video, campaign, streamer, hints(real_a, b, chat, viewer_clips, v.get("heatmap")), taught,
+                             **({"reel": v["title"]} if reel else {}))
             cache[k] = {"offset": real_a, "summary": res.get("summary", ""), "moments": res.get("moments") or [],
                         "model": res.get("_model"), "at": time.time()}
             cache_file.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")

@@ -81,13 +81,15 @@ def chunk(words: list[Word], per_line: int, max_chars: int = 16) -> list[list[Wo
 def build_ass(words: list[Word], clip_start: float, clip_end: float, style: dict,
               width: int = 1080, height: int = 1920, preset: str | None = None,
               emphasis: list[str] | tuple = (), hook: dict | None = None,
-              caption_y=None, hook_y: int | None = None, font: str | None = None, notes: list | tuple = ()) -> str:
+              caption_y=None, hook_y: int | None = None, font: str | None = None, notes: list | tuple = (),
+              cta: dict | None = None) -> str:
     """`words` use source-clip time; output times are relative to `clip_start`.
 
     style:   the studio.yaml `captions` section (size, words_per_line, uppercase, ...)
     preset:  one of PRESETS (falls back to style["preset"] / pop_yellow)
     hook:    {"text": ..., "seconds": 2.5, "color": "#RRGGBB"} title at the top, or None
     caption_y / hook_y: vertical centre of the caption line / hook, in pixels (caption_y may be a function of time)
+    cta:     {"text", "seconds", "box_color"}: a call to action where the hook was, over the last seconds
     notes:   small on-screen labels: {"text", "start", "end", "spot": top|middle|low}
     """
     p = PRESETS.get(preset or style.get("preset") or DEFAULT_PRESET, PRESETS[DEFAULT_PRESET])
@@ -138,7 +140,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         anim = r"{\an5\pos(%d,%d)\fscx60\fscy60\t(0,140,\fscx108\fscy108)\t(140,240,\fscx100\fscy100)\fad(0,220)}" % (cx, hy)
         lines.append(f"Dialogue: 1,{_ts(0)},{_ts(secs)},Hook,,0,0,0,,{anim}{text}")
 
+    if cta and cta.get("text"):
+        secs = float(cta.get("seconds", 2.5))
+        cy = hook_y if hook_y is not None else int(height * 0.16)
+        size_cta = int(size0 * 0.62)
+        anim = r"{\an5\pos(%d,%d)\fs%d\3c%s\4c%s\fad(180,0)}" % (cx, cy, size_cta, box := _ass_color(cta.get("box_color") or hook_box) + "&", box)
+        lines.append(f"Dialogue: 1,{_ts(length - secs)},{_ts(length)},Hook,,0,0,0,,{anim}{_clean(cta['text'])}")
+
     for n in notes or []:
+        if cta and cta.get("text") and n["end"] > length - float(cta.get("seconds", 2.5)) and n.get("spot") == "top":
+            continue                   # that place is the call to action's
         ny = int(height * {"top": 0.20, "middle": 0.50}.get(n.get("spot"), 0.80))
         anim = r"{\an5\pos(%d,%d)\fscx80\fscy80\t(0,120,\fscx100\fscy100)\fad(0,180)}" % (cx, ny)
         lines.append(f"Dialogue: 1,{_ts(n['start'])},{_ts(min(n['end'], length))},Note,,0,0,0,,{anim}{_clean(n['text'])}")

@@ -26,6 +26,9 @@ SETTING_DEFAULTS = {
 
 CAMPAIGN_DEFAULTS = {
     "name": "", "url": "", "brief": "", "active": True, "channels": [],     # [{platform, login, facecam}]
+    "footage": [],                       # links to highlight reels the campaign supplies (studio/footage.py)
+    "language": "",                      # language of the footage, hooks and captions ("fr"); "" = find out per clip
+    "cta_on_clip": False,                # show the call to action at the end of the clip too
     "min_seconds": 15, "max_seconds": 60, "target_seconds": 32, "required_text": [], "cta": "", "banned": "",
     "layout": None, "caption_style": None, "hook": True, "brand_color": "#E8202A",
     "clips_per_stream": 5,
@@ -200,6 +203,12 @@ class Store:
                 raise ValueError("campaign needs a name")
             c["slug"] = existing.get("slug") or slugify(c["name"])
             c["required_text"] = [t.strip() for t in c.get("required_text") or [] if t and t.strip()]
+            from studio import footage
+            asked = c.get("footage") or []
+            c["footage"] = footage.links(asked)
+            if asked and str(asked).strip() and not c["footage"]:
+                raise ValueError("no clipro.tv links found in the supplied footage")
+            c["language"] = (c.get("language") or "").strip().lower()[:2]
             chans = []
             for ch in c.get("channels") or []:
                 login = str(ch.get("login", "")).strip().lstrip("@")

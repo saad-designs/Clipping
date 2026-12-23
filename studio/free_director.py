@@ -193,6 +193,8 @@ def rule_plan(ctx: dict, seed: int | None = None) -> dict:
     hooks = [h for h in hook_candidates(kind, words, top_chat, at, ctx.get("language"), pronoun) if h not in recent_hooks]
     hook = hooks[0] if hooks else pronouns(rng.choice(TEMPLATES[lang][kind]), pronoun, lang)
 
+    if c.get("language") and c["language"] not in TEMPLATES:
+        hook = ""          # no hook beats one in the wrong language
     strength = 0.18 if pay["strength_db"] >= 8 else 0.14 if pay["strength_db"] >= 4 else 0.11
     zooms = [{"at": round(at, 2), "strength": strength}]
     # No sound effects from the rule-based director: it can't tell *why* a sound would fit, and a
@@ -206,6 +208,8 @@ def rule_plan(ctx: dict, seed: int | None = None) -> dict:
             emph.append(clean)
     streamer = ctx["channel"].split(":")[-1]
     cap = pronouns(CAPTION.get(lang, CAPTION["en"])[kind], pronoun, lang).format(e=EMOJI[kind])
+    if c.get("language") and c["language"] not in TEMPLATES:
+        cap = ctx.get("title") or streamer
     q = quality(sig, pay["strength_db"], bool(words), int((ctx.get("viewer_clips") or 0)))
     why = (f"Free director: a {kind} moment ({'chat: ' + ', '.join(str(p[0]) for p in top_chat[:2]) if top_chat else 'from the transcript'}); "
            f"zoom and sound on the loudest second at {at:.1f}s (+{pay['strength_db']:.0f} dB).")
@@ -215,7 +219,7 @@ def rule_plan(ctx: dict, seed: int | None = None) -> dict:
         "hook_text": hook if c.get("hook", True) else "", "hook_seconds": 2.5, "caption_style": style,
         "emphasis_words": [e for e in emph if e][:3], "zooms": zooms, "sfx": sfx,
         "logo_corner": c.get("logo_corner") or ("top_right" if c.get("logo_path") else "none"),
-        "post_title": title_case(hook)[:80], "post_caption": f"{cap} (via {streamer})" if streamer else cap,
+        "post_title": title_case(hook)[:80], "post_caption": f"{cap} (via {streamer})" if streamer and not ctx.get("channel", "").startswith("footage:") else cap,
         "hashtags": [], "why": why, "quality": q, "skip": q <= 2,
         "skip_reason": "weak chat reaction, quiet audio and no speech" if q <= 2 else "",
         "_source": "free", "_kind": kind,

@@ -19,6 +19,7 @@ import random
 import re
 import subprocess
 
+from studio import footage
 from studio.editor import shots as shots_mod
 from studio.editor.captions import PRESETS
 from studio.editor.render import SFX
@@ -121,7 +122,7 @@ def build_context(clip: dict, campaign: dict, words: list[Word], facecam: dict |
         "signals": clip.get("signals") or {}, "words": words, "facecam": facecam or {"kind": "none"},
         "recent_styles": recent_styles or [], "notes": notes, "previous_plan": previous_plan,
         "campaign": campaign, "loudness": loudness or [], "language": language, "recent_hooks": recent_hooks or [],
-        "viewer_clips": clip.get("viewer_clips", 0), "scout": clip.get("scout"),
+        "viewer_clips": clip.get("viewer_clips", 0), "scout": clip.get("scout"), "title": clip.get("vod_title") or "",
     }
 
 
@@ -270,6 +271,8 @@ def validate(raw: dict, ctx: dict) -> dict:
     if layout == "facecam_split" and not fc.get("cam"):
         layout = "face_crop" if fc.get("kind") == "center_face" else "blur_fit"
 
+    if footage.is_footage(ctx.get("channel")) and not c.get("layout"):
+        layout = "game_only"        # full height; the supplied vertical reels already follow the ball
     if layout in ("cam_only", "pip") and not fc.get("cam"):
         layout = "blur_fit"
     if layout == "follow" and fc.get("overlay"):    # there is a real webcam box: the camera isn't full screen
@@ -298,7 +301,7 @@ def validate(raw: dict, ctx: dict) -> dict:
     zooms = [z for z in zooms if not any(s["from"] <= z["at"] <= s["to"] and s["layout"] in ("blur_fit", "detail") for s in shots)][:3]
     fixes = [{"at": _num(f.get("at"), -1), "heard": str(f.get("heard") or ""), "correct": str(f.get("correct") or "").strip()}
              for f in raw.get("_caption_fixes") or [] if isinstance(f, dict) and f.get("heard") and str(f.get("correct") or "").strip()
-             and str(f["correct"]).strip().lower() != str(f["heard"]).strip().lower()][:20]
+             and str(f["correct"]).strip().lower() != str(f["heard"]).strip().lower()][:40]
     labels = [{"from": round(_num(n.get("from"), -1), 2), "to": round(_num(n.get("to"), -1), 2), "text": str(n.get("text")).strip()[:40],
                "spot": n.get("spot") if n.get("spot") in shots_mod.SPOTS else "top"}
               for n in raw.get("_on_screen_text") or [] if isinstance(n, dict) and str(n.get("text") or "").strip()
@@ -325,6 +328,10 @@ def validate(raw: dict, ctx: dict) -> dict:
         # a plain word (a name) goes in the caption text itself; "#gabbygolfgirl" doesn't count as saying "Gabby"
         elif not re.search(rf"\b{re.escape(req)}\b", re.sub(r"[#@]\w+", " ", caption), re.I):
             caption = f"{req}: {caption}" if caption else req
+    ctas = cta_options(c.get("cta"))
+    if ctas and not any(_flat(x) in _flat(caption) for x in ctas):     # a different one per clip, if there are several
+        caption = f"{caption}\n\n{ctas[sum(map(ord, hook_text or caption)) % len(ctas)]}".strip()
+    used = next((x for x in ctas if _flat(x) in _flat(caption)), "")
     q = int(min(max(_num(raw.get("quality"), 5), 1), 10))
     return {
         "keep": [round(start, 2), round(end, 2)], "layout": layout, "game_x": min(max(_num(raw.get("game_x"), 0.5), 0), 1),
@@ -332,6 +339,7 @@ def validate(raw: dict, ctx: dict) -> dict:
                                 "box_color": c.get("brand_color") or "#E8202A"} if hook_text else None,
         "caption_style": style, "emphasis_words": [str(w) for w in raw.get("emphasis_words") or []][:4],
         "zooms": zooms, "sfx": sfx, "logo": logo,
+        "cta": {"text": used, "seconds": 2.5, "box_color": c.get("brand_color")} if used and c.get("cta_on_clip") else None,
         "post": {"title": str(raw.get("post_title") or " ".join(w[:1].upper() + w[1:].lower() for w in hook_text.split()))[:100],
                  "caption": caption, "hashtags": tags},
         "why": str(raw.get("why") or ""), "quality": q,
@@ -346,6 +354,15 @@ def validate(raw: dict, ctx: dict) -> dict:
         "watched": raw.get("_watched") or None, "story": raw.get("_story") or None,
         "hook_why": raw.get("_hook_why") or "", "layout_why": raw.get("_layout_why") or "",
     }
+
+
+def cta_options(cta: str | None) -> list[str]:
+    """A campaign can give several calls to action, separated by |."""
+    return [x.strip() for x in str(cta or "").split("|") if x.strip()]
+
+
+def _flat(s: str) -> str:
+    return re.sub(r"[^\w]+", " ", s.lower()).strip()
 
 
 PAUSE = 0.45              # a gap between words this long is a natural cut point

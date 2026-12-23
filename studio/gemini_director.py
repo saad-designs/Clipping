@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from studio import footage
 from studio.editor.captions import PRESETS
 from studio.editor.shots import SPOTS, TO_LAYOUT, VIEWS
 
@@ -191,6 +192,54 @@ Work in this order.
 Reread your plan as a viewer with the sound off, then with it on. If any second shows the wrong thing, fix the plan before answering.
 All times are seconds in the SOURCE clip's timeline (0 = first frame of the video you're given)."""
 
+LANGUAGES = {"fr": "French", "en": "English", "de": "German", "es": "Spanish", "it": "Italian", "pt": "Portuguese", "nl": "Dutch",
+             "pl": "Polish", "tr": "Turkish"}
+
+# Supplied sports footage (studio/footage.py): plays with commentary, nobody at a webcam, full-height vertical picture.
+REEL_SCHEMA = {
+    "type": "object",
+    "required": [k for k in SCHEMA["required"] if k not in ("speech", "shots", "focus")] + ["post_title"],
+    "properties": {
+        **{k: v for k, v in SCHEMA["properties"].items() if k not in ("speech", "shots", "focus")},
+        "watched": {"type": "object", "required": ["summary", "timeline"], "properties": {
+            "summary": {"type": "string", "description": "2-3 sentences: who does what, for which team, at which score"},
+            "timeline": {"type": "array", "description": "every play, with its exact start and end", "items": {
+                "type": "object", "required": ["t", "game", "seen_or_heard"], "properties": {
+                    "t": {"type": "number"}, "game": {"type": "string", "description": "the play: who, what, the score and clock you read"},
+                    "seen_or_heard": {"type": "string", "description": "how you know who it is: the name said, the jersey number, or 'not sure'"}}}}}},
+        "zooms": {"type": "array", "description": "0-2 punch-ins on the whole picture, exactly on an impact (dunk, block, release)",
+                  "items": {"type": "object", "required": ["at", "strength", "why"], "properties": {
+                      "at": {"type": "number"}, "strength": {"type": "number", "description": "0.08 subtle .. 0.16 strong"}, "why": {"type": "string"}}}},
+        "on_screen_text": {"type": "array", "description": "0-2 short labels with context the viewer needs: the player's name, the occasion, the score before the play",
+                           "items": {"type": "object", "required": ["from", "to", "text", "spot"], "properties": {
+                               "from": {"type": "number"}, "to": {"type": "number"}, "text": {"type": "string"},
+                               "spot": {"type": "string", "enum": ["top", "middle"]}}}},
+        "post_title": {"type": "string", "description": "a short title for YouTube, true and specific, under 80 characters"},
+    },
+}
+
+REEL_SYSTEM = """You are the editing manager of a short-form sports channel. You WATCH and LISTEN to a piece of a game's highlight reel (vertical, with commentary) and decide the edit that turns it into a Short fans watch to the end and send to a friend. An editor and a machine do exactly what you write down. The campaign brief is a hard rule; the lessons from the user's reviews come right after it.
+
+1. WATCH. Go play by play. Read the score graphic near the bottom, the clock, jersey names and numbers; listen to the commentators. The scout note comes from a tiny copy: check it, never repeat it unless you see or hear it yourself. The reel jumps between plays: note the exact second each play starts and ends.
+
+2. FACTS ARE SACRED. Names, teams, scores, period, order of events must be right. Never name a player unless a commentator says the name at that play or you can read the jersey; a player you know who "should" be there doesn't count. Never claim what the clip doesn't show ("game winner", "record", "40 points") . A plain true hook beats an exciting false one. Not sure = leave it out.
+
+3. JUDGE. Post only if a fan would stop for it: a play worth replaying, a run that tells a story, a star taking over, a tense finish. An ordinary basket, a play you can hardly see, a clip mainly about an injury or a fight = post: false, with the reason. 5 = average, 8+ = genuinely good.
+
+4. CUT (keep). The first second must already be the strong play: start as the attack begins or later, never on a walk-up, a free throw, a huddle or a leftover of the play before. Choose the plays that belong to one idea and cut out the rest: free throws, ordinary baskets, players jogging back, repeated replays. Keep a replay only if it shows more than the live picture. Plays stay in the order they happened. Two or three strong plays beat six ordinary ones. End on the play's reaction or the commentator's line, not in the middle of the next play. Cut at the reel's own picture changes when you can; never cut inside a play, and not through a commentator's word (use SPEECH PAUSES). Leave about 2.5 s after the last basket if you can: the call to action is shown there. Stay within the campaign's min/max seconds.
+
+5. PUNCH-INS (zooms, 0-2). Exactly on an impact. 0 is fine.
+
+6. WORDS.
+   - hook: 2-7 words that make a fan stop, true and specific to this play (the player, what is at stake). Sound like a fan, not an advert.
+   - captions show the commentary. caption_fixes matters most here: the speech-to-text mangles names. Give every wrong name and every misheard word you clearly heard, copied exactly as it stands in the transcript, one entry per occurrence. Player and team names must be spelled right.
+   - caption_style: fit the energy; not the one used last.
+   - emphasis_words: 1-4 words that carry it (a name, "contre", "à trois points").
+   - on_screen_text: only context a viewer needs and can't hear.
+   - post_caption: one or two natural sentences a fan would write about this play, true facts only, no hashtags, no call to action (both are added automatically). post_title: the same idea as a title.
+
+Reread your plan as a fan with the sound off, then on. All times are seconds in the SOURCE clip (0 = first frame of the video you're given)."""
+
 CHECK_SCHEMA = {
     "type": "object", "required": ["seen", "problems", "score"],
     "properties": {
@@ -333,6 +382,7 @@ def build_prompt(ctx: dict) -> str:
     from studio.director import transcript_text
     c = ctx["campaign"]
     loud = sorted(ctx.get("loudness") or [], key=lambda x: -x[1])[:6]
+    reel = footage.is_footage(ctx.get("channel"))
     info = {
         "campaign": c.get("name"), "brief": c.get("brief", ""), "required_text": c.get("required_text", []),
         "banned": c.get("banned", ""), "min_seconds": c.get("min_seconds"), "max_seconds": c.get("max_seconds"),
@@ -348,12 +398,20 @@ def build_prompt(ctx: dict) -> str:
         "recently_used_caption_styles": ctx.get("recent_styles", [])[-3:],
         "recent_hooks_to_avoid": ctx.get("recent_hooks", [])[-10:],
     }
+    if reel:
+        for k in ("streamer", "streamer_pronoun", "chat_spike_at", "chat_spammed", "viewer_made_clips_here", "webcam_found", "webcam_box_xywh"):
+            info.pop(k)
+        info["reel"] = ctx.get("title") or ctx["channel"].split(":")[-1]
+        info["best_moment_around"] = ctx["moment"]
+    if c.get("language"):
+        info["language"] = (f"{LANGUAGES.get(c['language'], c['language'])}. The hook, on_screen_text, post_caption and post_title must be in it, "
+                            "natural and correct, accents included")
     if ctx.get("scout"):     # the scout watched the whole stream and picked this moment for a reason
         info["scout_note_unverified"] = ctx["scout"]
     from studio.director import pauses
     words = ctx.get("words") or []
     parts = ["CLIP INFO\n" + json.dumps(info, ensure_ascii=False, indent=1),
-             "TRANSCRIPT (speech-to-text of everything audible, streamer AND game; [t] = seconds)\n"
+             f"TRANSCRIPT (speech-to-text of {'the commentators; names are often wrong' if reel else 'everything audible, streamer AND game'}; [t] = seconds)\n"
              + (transcript_text(words) or "(nothing said)")]
     if words:
         parts.append("SPEECH PAUSES (seconds where a sentence ends or speech pauses: the only clean places to start, end or "
@@ -399,7 +457,7 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
         "hook_text": str(hook.get("text") or "").upper(), "hook_seconds": 2.5,
         "caption_style": d.get("caption_style"), "emphasis_words": d.get("emphasis_words") or [],
         "zooms": zooms, "sfx": [], "logo_corner": "none",
-        "post_title": "", "post_caption": d.get("post_caption", ""), "hashtags": [],
+        "post_title": d.get("post_title") or "", "post_caption": d.get("post_caption", ""), "hashtags": [],
         "why": f"{story.get('beats', '')} | {verdict.get('reason', '')}".strip(" |"),
         "quality": verdict.get("score", 5), "skip": not verdict.get("post", True),
         "skip_reason": verdict.get("reason", "") if not verdict.get("post", True) else "",
@@ -411,18 +469,24 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
 
 def plan_raw(ctx: dict, clip_path, key: str) -> dict:
     video = proxy(Path(clip_path))
-    decision, model = ask(key, video, build_prompt(ctx))
+    reel = footage.is_footage(ctx.get("channel"))
+    decision, model = ask(key, video, build_prompt(ctx), schema=REEL_SCHEMA if reel else None, system=REEL_SYSTEM if reel else None)
     log.info("%s: %s", model, (decision.get("verdict") or {}).get("reason", "")[:160])
     return to_raw(decision, model, ctx)
 
 
-def check_edit(out_path, plan: dict, campaign: dict, key: str) -> dict:
+CHECK_REEL = """
+
+This one is a sports clip from a supplied highlight reel, full screen, with commentary; the box in the last seconds is the campaign's call to action and is intended. Also serious: a name, team, score or claim in the hook, labels or captions that the picture or commentary contradicts; a first second that isn't a strong play yet; ending in the middle of a play; text covering the score graphic."""
+
+
+def check_edit(out_path, plan: dict, campaign: dict, key: str, channel: str = "") -> dict:
     """The director watches its finished edit. Returns {"seen", "problems", "score"}; problem times are moved to source time."""
     from studio.editor.render import Timeline
     d, model = ask(key, proxy(Path(out_path)), "WHAT THE EDIT SHOULD DO\n" + json.dumps({
         "campaign_brief": campaign.get("brief", ""), "edit_type": plan.get("edit_type"), "edit_plan": plan.get("edit_plan"),
         "hook": (plan.get("hook") or {}).get("text"), "story": (plan.get("story") or {}).get("beats")}, ensure_ascii=False, indent=1),
-        schema=CHECK_SCHEMA, system=CHECK_SYSTEM)
+        schema=CHECK_SCHEMA, system=CHECK_SYSTEM + (CHECK_REEL if footage.is_footage(channel) else ""))
     timeline = Timeline(plan["segments"])
     problems = []
     for p in d.get("problems") or []:
