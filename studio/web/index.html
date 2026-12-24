@@ -596,7 +596,7 @@ function route() {
    if you're not in the middle of something, otherwise a banner asks) */
 function checkVersion(s) {
   if (!SAME || !window.UI_VERSION || !s.ui_version || s.ui_version === window.UI_VERSION) return;
-  const busy = ins || !$("#modal").hidden || selecting || document.querySelector("input:focus, textarea:focus, select:focus");
+  const busy = ins || !$("#modal").hidden || selecting || postUnsaved() || document.querySelector("input:focus, textarea:focus, select:focus");
   if (!busy) return location.reload();
   if (!$("#updbar")) {
     const bar = document.createElement("div");
@@ -1314,6 +1314,9 @@ async function renderSweep(out) {
 
 /* ========================================================================== posting */
 let lastLinks = null;
+// something typed or pasted in "Accounts and pace" that isn't saved yet: redrawing the page would wipe it
+const postUnsaved = () => [...($("#postform")?.elements || [])].some((x) => x.tagName === "INPUT" ? x.value !== x.defaultValue
+  : x.tagName === "SELECT" && [...x.options].some((o) => o.selected !== o.defaultSelected));
 function notifyLinks(n) {        // a clip went live: its link has to be handed in to the campaign
   if (lastLinks !== null && n > lastLinks && window.Notification?.permission === "granted")
     new Notification("A clip is live", { body: "Hand in its link to the campaign: open Posting in Loose Cut." });
@@ -1352,7 +1355,7 @@ async function renderPosting(out) {
       <div class="section"><div class="sh"><h2>Accounts and pace</h2><p>TikTok and YouTube only let approved services post publicly, so clips go through Buffer (3 accounts free) and Zernio (2 accounts free). Make an account there, connect your social accounts on their website, then paste each API key here. Never paste it anywhere else.</p></div>
       <div class="grid-f"><label class="f">Buffer API key <span class="hint"><a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener noreferrer">Get it on Buffer</a>. Give it access to account, posts and assets.</span><input name="buffer_api_key" value="${esc(s.buffer_api_key)}" autocomplete="off"></label>
         <label class="f">Zernio API key <span class="hint"><a href="https://zernio.com" target="_blank" rel="noopener noreferrer">Get it on Zernio</a>, under API keys.</span><input name="zernio_api_key" value="${esc(s.zernio_api_key)}" autocomplete="off"></label></div>
-      <div class="grid-f"><label class="f">One clip every <select name="post_every_minutes">${[30, 45, 60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m == s.post_every_minutes ? "selected" : ""}>${m < 60 ? m + " min" : m / 60 + " h"} (${Math.floor(1440 / m)} a day in total)</option>`).join("")}</select></label>
+      <div class="grid-f"><label class="f">One clip every <select name="post_every_minutes">${[...new Set([15, 20, 30, 45, 60, 90, 120, 180, 240, +s.post_every_minutes])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m == s.post_every_minutes ? "selected" : ""}>${m < 60 ? m + " min" : m / 60 + " h"} (${Math.floor(1440 / m)} a day in total)</option>`).join("")}</select></label>
         <label class="f">At most per account in 24 h <span class="hint">TikTok allows about 15 through these services.</span><input type="number" name="post_per_account_day" min="1" max="100" value="${esc(s.post_per_account_day)}"></label></div>
       <div class="list">${p.accounts.map((a) => `<div class="li"><span class="dot ${a.problem ? "" : "ok"}"></span><div class="grow"><div class="t">${esc(a.name)}</div><div class="s" style="white-space:normal">${PLAT[a.platform][0]} on ${a.service === "buffer" ? "Buffer" : "Zernio"}${a.problem ? ` · <span style="color:var(--bad)">${esc(a.problem)}</span>` : ""}</div></div></div>`).join("") || `<p style="margin:0;color:var(--muted)">No accounts yet.</p>`}</div></div>
       <div class="savebar"><button type="button" id="post-accounts" class="ghost" style="margin-right:auto" ${p.keys.buffer || p.keys.zernio ? "" : "disabled"}>${icon("refresh", "sm")}Refresh accounts</button><button class="primary" type="submit">${icon("check", "sm")}Save</button></div></form>`;
@@ -1360,7 +1363,7 @@ async function renderPosting(out) {
 function submitCard(p) {         // the Chrome add-on that hands in links on Content Rewards
   const v = document.documentElement.dataset.submitter, t = p.submit_test || {}, camps = p.campaigns.filter((c) => c.submit_page);
   const result = t.state === "running" ? `Testing ${esc(t.campaign)}: Chrome opens the page now. This takes up to 3 minutes if the add-on doesn't answer.` : t.state === "ok" ? `Test passed ${ago(t.at)}: the page opened and the link box works. Nothing was submitted.` : t.state === "failed" ? `Test failed ${ago(t.at)}: ${esc(t.note)}` : "";
-  if (t.state === "running") setTimeout(() => location.hash === "#posting" && !document.activeElement?.closest("#postform") && render(), 5000);
+  if (t.state === "running") setTimeout(() => location.hash === "#posting" && !document.activeElement?.closest("#postform") && !postUnsaved() && render(), 5000);
   return `<div class="card" style="margin-top:18px"><div class="card-head"><h2>Hand in links automatically</h2><span class="chip ${v ? "good" : ""}">${v ? "Add-on installed" : "Add-on not found in this browser"}</span></div>
     <p style="margin:0 0 10px;color:var(--muted)">When a clip goes live, Loose Cut opens the campaign's page in your Chrome, puts in the link, submits it and closes the tab. Chrome must be signed in to Content Rewards. Turn it on per campaign, under Set up.</p>
     ${v ? "" : `<ol style="margin:0 0 12px;padding-left:20px;line-height:1.7"><li>In Chrome, open <b>chrome://extensions</b> and switch on <b>Developer mode</b> (top right).</li><li>Press <b>Load unpacked</b> and pick this folder: <code>${esc(p.addon_dir)}</code> <button class="sm" data-plink="${esc(p.addon_dir)}">${icon("copy", "sm")}Copy</button></li><li>Reload this page in Chrome.</li></ol>`}
@@ -1384,6 +1387,7 @@ async function postingClick(b) {
   if (b.id === "post-on") { if (await confirmPosting()) await act(() => api("/api/posting/on", { method: "POST" }), "Automatic posting is on"); return render(); }
   if (b.id === "post-off") { b.disabled = true; const r = await act(() => api("/api/posting/off", { method: "POST" }));
     if (r) toast(r.errors.length ? `Off, but not everything could be cancelled: ${r.errors[0]}` : `Off. ${r.cancelled} scheduled clip${r.cancelled === 1 ? "" : "s"} cancelled.`, { error: r.errors.length > 0 }); return render(); }
+  if (b.id === "post-accounts" && postUnsaved()) return $("#postform").requestSubmit();       // saves, then refreshes
   if (b.id === "post-accounts") { b.disabled = true; const r = await act(() => api("/api/posting/accounts", { method: "POST" }));
     if (r) toast(r.errors.length ? r.errors.join(" · ") : `${r.accounts.length} account${r.accounts.length === 1 ? "" : "s"} connected`, { error: r.errors.length > 0 }); return render(); }
   if (b.id === "post-notify") { await Notification.requestPermission(); return render(); }
@@ -1689,7 +1693,7 @@ const live = () => $("#gate").hidden;
 setInterval(() => live() && refreshState().catch(() => {}), 4000);
 setInterval(() => {
   const quiet = live() && !ins && !selecting && $("#modal").hidden && !document.querySelector("input:focus, textarea:focus, select:focus");
-  if (quiet && ["overview", "review", "queue", "problems", "posting"].includes(page)) render();
+  if (quiet && ["overview", "review", "queue", "problems", "posting"].includes(page) && !(page === "posting" && postUnsaved())) render();
 }, 15000);
 </script>
 </body>
