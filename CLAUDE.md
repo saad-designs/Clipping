@@ -302,7 +302,9 @@ Reach's YourRAGE campaign ($10,000 pool, until 22 January) bans split screen: he
 - State Dec 23: only the Twitch channel is set up (his YouTube is already edited video). loose.cut picked on all three, `auto_submit` on (the user confirmed the requirements). X is allowed too, but posting there is by hand.
 - The Samsung campaign was set up and dropped the same day; its clips and files are deleted, nothing was posted.
 
-## 9j. Moving to Modal, so it runs with the PC off (decided Dec 24, not built yet)
+## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
+**On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
+
 The user can't keep a second PC on and won't pay for a server, but now has a virtual card. Modal's Starter plan gives $30 of computing a month; it must stay at $0 out of pocket.
 - **Spend limit:** Modal's default lets it charge the card beyond the credits. Nothing may be deployed until the user has set the spend limit (Settings -> Usage & Billing) to $0, or the lowest it takes.
 - **Plan:** the whole Studio in ONE container (`min_containers=1`, `max_containers=1`), with a small CPU request and a higher limit: Modal bills whichever is higher, the request or actual use, so it's cheap while idle (estimate: about $10 a month) and still fast enough to edit. Containers can be stopped and restarted at any time, so the database is worked on locally and saved to the Volume, always before a post is handed over.
