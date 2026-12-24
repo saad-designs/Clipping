@@ -202,6 +202,7 @@ class Zernio:
     name, label = "zernio", "Zernio"
     max_waiting = 1000
     API = "https://api.zernio.com/v2"
+    POLL = 2
 
     def __init__(self, key: str):
         self.h = {"Authorization": f"Bearer {key}"}
@@ -233,7 +234,8 @@ class Zernio:
         # TikTok wants the two confirmations on every post: you give them by approving the clip after
         # watching it, and by turning automatic posting on (the dialog says so)
         options = {"instagram": {"shareToFeed": True},
-                   "youtube": {"title": title, "visibility": "public", "madeForKids": False},
+                   "youtube": {"title": title[:100], "visibility": "public", "madeForKids": False,
+                               "categoryId": "20" if opts.get("gaming") else "24"},
                    "tiktok": {"privacyLevel": "PUBLIC_TO_EVERYONE", "allowComment": True, "allowDuet": True, "allowStitch": True,
                               "contentPreviewConfirmed": True, "expressConsentGiven": True,
                               "commercialContentType": "brand_content" if opts.get("paid_label") else "none"}}[account["platform"]]
@@ -265,13 +267,33 @@ class Zernio:
             out[r["service_id"]] = {
                 "state": {"published": "posted", "failed": "failed", "cancelled": "gone"}.get(leg.get("status"), "waiting"),
                 "url": leg.get("platformPostUrl"), "error": err.get("message") if isinstance(err, dict) else err,
-                "at": from_iso(leg.get("publishedAt"))}
+                # YouTube videos are uploaded up to 15 minutes early (private until their time) and already
+                # count as published then: they're live from their time on
+                "at": max(from_iso(leg.get("publishedAt")) or 0, r["due"] if r.get("platform") == "youtube" else 0) or None}
             if (leg.get("hold") or {}).get("reason"):
                 out[r["service_id"]]["error"] = "Zernio is holding it: sign the account in again there"
         return out
 
     def delete(self, service_id: str) -> None:
-        http("DELETE", f"{self.API}/posts/{service_id}", self.h)
+        """Cancel a scheduled post. A YouTube video that was already uploaded (still private) is removed there."""
+        leg = (http("GET", f"{self.API}/posts/{service_id}", self.h).get("platforms") or [{}])[0]
+        if leg.get("status") in ("processing", "uploading"):
+            raise Busy("it's being uploaded right now, try again in a few minutes")
+        if leg.get("status") != "published":
+            http("DELETE", f"{self.API}/posts/{service_id}", self.h)
+            return
+        if leg.get("platform") != "youtube":
+            raise PostError("it's already live")
+        job = http("POST", f"{self.API}/posts/{service_id}/platform-deletions",
+                   {**self.h, "Idempotency-Key": f"del-{service_id}-{int(time.time())}"}, {"platform": "youtube"})
+        for _ in range(20):                      # done in the background there
+            if job.get("status") == "succeeded":
+                return
+            if job.get("status") == "failed":
+                raise PostError(_message(json.dumps(job).encode()) or "YouTube didn't delete the video")
+            time.sleep(self.POLL)
+            job = http("GET", f"{self.API}/jobs/{job['id']}", self.h)
+        raise Busy("the video is still being removed from YouTube, try again in a minute")
 
 
 def services(settings: dict) -> dict:

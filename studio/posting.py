@@ -29,7 +29,7 @@ AHEAD = 12 * 3600               # hand clips to the service this long before the
 SOON = 15 * 60                  # ... but only this long when links have a hand-in limit
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
-DAILY = re.compile(r"daily[\w ]* limit|posting limit", re.I)      # "this post would go over this channel's daily posting limit"
+DAILY = re.compile(r"daily[\w ]* (limit|cap)|posting limit|upload ?limit|exceeded the number of videos", re.I)      # "this post would go over this channel's daily posting limit"
 CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
 
 

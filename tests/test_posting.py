@@ -325,6 +325,7 @@ class TextTests(unittest.TestCase):
 class Server(BaseHTTPRequestHandler):
     """Answers like the documented Buffer and Zernio APIs."""
     seen: list = []
+    leg, job = "pending", "succeeded"
 
     def _go(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -354,6 +355,12 @@ class Server(BaseHTTPRequestHandler):
             code, out = 201, {"id": "z1"}
         elif self.path == "/v2/posts/z1":
             out = {"platforms": [{"status": "published", "platformPostUrl": None, "publishedAt": "2026-12-23T10:00:00Z", "error": None}]}
+        elif self.path == "/v2/posts/yt" and self.command == "GET":
+            out = {"platforms": [{"platform": "youtube", "status": Server.leg, "platformPostUrl": "https://yt/1", "publishedAt": "2026-12-23T09:50:00Z"}]}
+        elif self.path == "/v2/posts/yt/platform-deletions":
+            code, out = 202, {"id": "j1", "status": "queued"}
+        elif self.path == "/v2/jobs/j1":
+            out = {"id": "j1", "status": Server.job, "errors": [{"code": "x", "message": "no permission"}] if Server.job == "failed" else []}
         elif self.path == "/v2/posts/zz":
             code, out = 404, {"error": {"code": "post_not_found", "message": "Post not found"}}
         elif self.path == "/slow":
@@ -416,6 +423,30 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(Server.seen[-1][2].get("Idempotency-Key") or Server.seen[-1][2].get("Idempotency-key"), "key1")
         st = z.status([{"service_id": "z1"}, {"service_id": "zz"}], {})
         self.assertEqual((st["z1"]["state"], st["z1"]["url"], st["zz"]["state"]), ("posted", None, "gone"))
+
+    def test_zernio_youtube_is_uploaded_early(self):
+        z = ps.Zernio("secret")
+        z.API, z.POLL = self.url + "/v2", 0
+        due = ps.from_iso("2026-12-23T10:00:00Z")
+        Server.leg = "published"                 # uploaded 10 minutes early: live from its time on, not before
+        st = z.status([{"service_id": "yt", "platform": "youtube", "due": due}], {})
+        self.assertEqual((st["yt"]["state"], st["yt"]["at"]), ("posted", due))
+        calls = lambda: [(s[0], s[1]) for s in Server.seen]
+        Server.job = "succeeded"
+        z.delete("yt")                           # taken back after the upload: removed from YouTube
+        self.assertIn(("POST", "/v2/posts/yt/platform-deletions"), calls())
+        self.assertNotIn(("DELETE", "/v2/posts/yt"), calls())
+        Server.job = "failed"
+        with self.assertRaisesRegex(PostError, "no permission"):
+            z.delete("yt")
+        Server.leg = "uploading"
+        with self.assertRaises(Busy):
+            z.delete("yt")
+        Server.leg = "pending"
+        z.delete("yt")
+        self.assertIn(("DELETE", "/v2/posts/yt"), calls())
+        for msg in ("The user has exceeded the number of videos they may upload", "uploadLimitExceeded", "daily posting limit", "Daily cap reached"):
+            self.assertTrue(posting.DAILY.search(msg), msg)
 
     def test_rate_limit_and_no_connection(self):
         with self.assertRaises(Busy) as e:
