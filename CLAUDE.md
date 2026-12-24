@@ -280,6 +280,7 @@ Content Rewards takes a link only **within 30 minutes of posting**, from an acco
 - Two submit forms exist: Home (drawn tick box, Cancel) and the campaign's page (plain checkbox, no Cancel). The add-on handles both; `tests/test_submit.py` runs its real script on copies of both.
 - With such a campaign in line, clips are handed to Buffer only 15 minutes ahead (`posting.SOON`), so they go out only while the PC is on.
 - The add-on is loaded and handed in its first two real links on Dec 23 ("Clip submitted. Your clip is submitted and now part of the campaign."). A page that loads too slowly gets a second try. How a refusal looks is still a guess (`submit.js`, `bad`).
+- Dec 25: 21 links pending, none approved (NBA and YourRAGE 0-2 days old, Lauren since Dec 1). Best views: Lauren 161 (needs 10,000 per clip), YourRAGE 125 (500 per clip, 250,000 in total), NBA 24 (2,000 per clip). Separate accounts per campaign were suggested; the user chose to keep loose.cut for both. Don't suggest it again unless the numbers or a rejection give a new reason.
 - Claude: start Loose Cut with `explorer.exe "...\windows\Start Loose Cut.bat"`. Started from Claude's own shell it dies with that shell, and links miss their 30 minutes.
 - State on Dec 23: Foltyn and Gabby ended and are paused, their 88 clips were taken out and their files erased. Reach's page says Lauren's campaign ended too.
 
