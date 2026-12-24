@@ -233,6 +233,26 @@ class NeverTwiceTests(Base):
         self.assertEqual(self.p.to_submit(), 2)
         ig = next(x for x in self.p.overview()["posts"] if x["platform"] == "instagram")
         self.assertAlmostEqual(ig["submit_by"] - ig["posted_at"], 1800)
+        n = self.p.numbers()
+        self.assertEqual((n["live"], n["week"], n["line"], n["partly"], n["by_hand"]), (2, 2, 0, 0, 0))
+        # too late to hand in: off the list, still marked as missed; an unclear answer stays on it
+        self.p.update(ig["id"], posted_at=time.time() - 1900, submit_state="failed")
+        self.assertEqual((self.p.to_submit(), next(x["missed"] for x in self.p.overview()["posts"] if x["id"] == ig["id"])), (1, True))
+        self.assertTrue(any("not handed in" in t for _, t, _ in self.p.problems()))
+        self.p.update(ig["id"], posted_at=time.time() - 2 * 86400)
+        self.assertFalse(any("not handed in" in t for _, t, _ in self.p.problems()))
+        self.p.update(ig["id"], submit_state="unsure")
+        self.assertEqual(self.p.to_submit(), 2)
+
+    def test_numbers_count_posts_partly_out_and_by_hand(self):
+        self.camp("Gabby", platforms=["instagram", "tiktok"], accounts={"instagram": "buffer:ig2", "tiktok": "zernio:tt1"})
+        cid, hand = self.clip("Gabby"), self.clip("Gabby")
+        self.store.update_clip(hand, status="posted")
+        self.p.plan()
+        self.p.update(self.p.rows("clip_id=? AND platform='instagram'", (cid,))[0]["id"], status="posted", posted_at=time.time())
+        n = self.p.numbers()
+        self.assertEqual((n["live"], n["week"], n["line"], n["partly"], n["by_hand"]), (2, 2, 1, 1, 1))
+        self.assertEqual(n["campaigns"]["Gabby"], {"live": 2, "line": 1, "partly": 1})
 
     def test_failed_on_the_platform_shows_why_and_can_be_retried(self):
         self.camp()

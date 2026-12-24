@@ -569,8 +569,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
                               "last_checked": store.last_sweep(key) or None})
         return {
             "counts": store.counts(),
-            "week": {"made": sum(1 for c in all_clips if c["created"] >= week),
-                     "posted": sum(1 for c in all_clips if c["status"] == "posted" and c["updated"] >= week)},
+            "week": {"made": sum(1 for c in all_clips if c["created"] >= week)}, "posts": poster.numbers(),
             "campaigns": per_campaign, "recent": recent, "channels": chans,
             "worker": {"status": worker.status, "current": worker.current, "wait_until": worker.director_wait_until or None,
                        "next_check": worker.next_sweep_at or None, "jobs": len(worker.jobs), "last_sweep": worker.last_sweep},

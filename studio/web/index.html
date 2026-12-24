@@ -645,7 +645,9 @@ async function renderOverview(out) {
   const busy = w.status && w.status !== "idle";
   const models = o.director.models || [];
   const mState = { ok: ["good", "Ready"], busy: ["warn", "Busy"], out: ["bad", "Out of free quota"] };
-  const campRows = Object.entries(o.campaigns);
+  const campRows = Object.entries(o.campaigns), P = o.posts, plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const campLine = (name, d) => { const x = P.campaigns[name] || { live: 0, line: 0, partly: 0 };
+    return `${plural(x.live, "post")} live${x.line ? ` · ${x.line} in line` : ""} · ${plural(d.approved - x.partly, "clip")} not out yet${x.partly ? ` · ${x.partly} partly out` : ""}${d.review ? ` · ${d.review} to review` : ""}`; };
   const hello = (() => { const h = new Date().getHours(); return h < 5 ? "Late night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; })();
   out.html = `<div class="page-head"><div><h1>${hello}</h1>
       <p>${c.review ? `<b style="color:var(--fg)">${c.review} clip${c.review > 1 ? "s" : ""}</b> waiting for your review.` : c.approved ? `${c.approved} clip${c.approved > 1 ? "s are" : " is"} ready to upload.` : "You're all caught up."}</p></div>
@@ -653,8 +655,8 @@ async function renderOverview(out) {
       ${c.review ? `<a class="btn primary" href="#review">${icon("review", "sm")}Review clips</a>` : ""}</div></div>
     <div class="stats">
       <a class="stat ${c.review ? "hot" : ""}" href="#review"><span class="lbl">${icon("review", "sm")}To review</span><span class="val">${c.review}</span><span class="foot">${c.review ? "Needs you" : "Nothing waiting"}</span></a>
-      <a class="stat" href="#ready"><span class="lbl">${icon("ready", "sm")}Ready to upload</span><span class="val">${c.approved}</span><span class="foot">Approved, not posted yet</span></a>
-      <a class="stat" href="#posted"><span class="lbl">${icon("posted", "sm")}Posted this week</span><span class="val">${o.week.posted}</span><span class="foot">${c.posted} posted in total</span></a>
+      <a class="stat" href="#ready"><span class="lbl">${icon("ready", "sm")}Ready to upload</span><span class="val">${c.approved - P.partly}</span><span class="foot">${P.partly ? `clips not out yet, ${P.partly} more partly out` : "Approved, not posted yet"}</span></a>
+      <a class="stat" href="#posted"><span class="lbl">${icon("posted", "sm")}Posts this week</span><span class="val">${P.week}</span><span class="foot">${P.live} in total${P.line ? `, ${P.line} in line` : ""}</span></a>
       <div class="stat"><span class="lbl">${icon("spark", "sm")}Made this week</span><span class="val">${o.week.made}</span><span class="foot">${c.rejected} turned down in total</span></div>
     </div>
     <div class="ov-grid"><div class="stack">
@@ -676,10 +678,10 @@ async function renderOverview(out) {
       <div class="stack">
         <div class="card"><div class="card-head"><h2>Campaigns</h2><a href="#campaigns">Manage ${icon("right", "sm")}</a></div>
           ${campRows.length ? `<div class="list">${campRows.map(([name, d]) => `<div class="li"><div class="grow"><div class="t">${esc(name)}</div>
-            <div class="bar" style="margin-top:8px" title="${d.posted} posted · ${d.approved} ready · ${d.review} to review · ${d.rejected} turned down">
+            <div class="bar" style="margin-top:8px" title="${d.posted} clips out everywhere · ${d.approved} approved · ${d.review} to review · ${d.rejected} turned down">
               <i style="width:${100 * d.posted / d.total}%;background:var(--good)"></i><i style="width:${100 * d.approved / d.total}%;background:var(--info)"></i>
               <i style="width:${100 * d.review / d.total}%;background:var(--accent)"></i><i style="width:${100 * d.rejected / d.total}%;background:var(--line-2)"></i></div>
-            <div class="s" style="margin-top:6px">${d.posted} posted · ${d.approved} ready · ${d.review} to review</div></div></div>`).join("")}</div>`
+            <div class="s" style="margin-top:6px">${campLine(name, d)}</div></div></div>`).join("")}</div>`
             : empty("flag", "No campaigns", `<a href="#campaigns">Create your first campaign</a>`)}
         </div>
         <div class="card"><div class="card-head"><h2>Streamers</h2><a href="#server">Details ${icon("right", "sm")}</a></div>
@@ -1326,8 +1328,8 @@ const dayTime = (ts) => new Date(ts * 1000).toLocaleString([], { weekday: "short
 async function renderPosting(out) {
   const [p, s] = await Promise.all([api("/api/posting"), api("/api/settings")]); cache.posting = p;
   const by = (f) => p.posts.filter(f), now = Date.now() / 1000;
-  const links = by((x) => x.status === "posted" && !x.submitted_at), failed = by((x) => x.status === "failed");
-  const next = by((x) => ["sent", "sending"].includes(x.status)), wait = by((x) => x.status === "waiting"), done = by((x) => x.status === "posted" && x.submitted_at).reverse();
+  const links = by((x) => x.status === "posted" && !x.submitted_at && !x.missed), failed = by((x) => x.status === "failed");
+  const next = by((x) => ["sent", "sending"].includes(x.status)), wait = by((x) => x.status === "waiting"), done = by((x) => x.status === "posted" && (x.submitted_at || x.missed)).reverse();
   const row = (x, right, extra = "") => `<div class="li" data-pid="${x.id}"><span class="chip" title="${PLAT[x.platform][0]}">${PLAT[x.platform][1]}</span>
     <div class="grow"><div class="t">${esc(x.hook || "Clip #" + x.clip_id)}</div><div class="s" style="white-space:normal">${esc(x.campaign)} · ${esc(x.account)}${extra}</div></div>${right}</div>`;
   const card = (t, n, sub, body) => `<div class="card" style="margin-top:18px"><div class="card-head"><h2>${t}</h2><span class="chip">${n}</span></div>${sub ? `<p style="margin:0 0 10px;color:var(--muted)">${sub}</p>` : ""}${body}</div>`;
@@ -1349,7 +1351,7 @@ async function renderPosting(out) {
     ${failed.length ? card("Didn't go out", failed.length, "", `<div class="list">${failed.map((x) => row(x, `<button class="sm" data-pact="retry">${icon("refresh", "sm")}Try again</button>`, `<br><span style="color:var(--bad)">${esc(x.error)}</span>`)).join("")}</div>`) : ""}
     ${next.length ? card("Scheduled", next.length, "Changing, rejecting or marking one of these posted cancels its scheduled post.", `<div class="list">${next.map((x) => row(x, `<span class="chip info">${x.status === "sending" ? "Being handed over" : dayTime(x.due)}</span>`, x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>`) : ""}
     ${wait.length ? card("In line", wait.length, p.on ? "" : "These go out once posting is on: oldest first, taking turns between accounts.", `<div class="list">${wait.slice(0, 30).map((x) => row(x, "", x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>${wait.length > 30 ? `<p style="margin:10px 0 0;color:var(--muted)">and ${wait.length - 30} more</p>` : ""}`) : ""}
-    ${done.length ? card("Live, link handed in (last 14 days)", done.length, "", `<div class="list">${done.map((x) => row(x, x.url ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : "", ` · ${ago(x.posted_at)}`)).join("")}</div>`) : ""}
+    ${done.length ? card("Live (last 14 days)", done.length, "", `<div class="list">${done.map((x) => row(x, `<div class="head-actions">${x.missed ? `<button class="sm" data-pact="submitted">I handed it in</button>` : ""}${x.url ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : ""}</div>`, ` · ${ago(x.posted_at)} · ${x.missed ? `<span style="color:var(--warn)">link not handed in in time</span>` : "link handed in"}`)).join("")}</div>`) : ""}
     ${submitCard(p)}
     <form id="postform" class="card form-card" style="margin-top:18px">
       <div class="section"><div class="sh"><h2>Accounts and pace</h2><p>TikTok and YouTube only let approved services post publicly, so clips go through Buffer (3 accounts free) and Zernio (2 accounts free). Make an account there, connect your social accounts on their website, then paste each API key here. Never paste it anywhere else.</p></div>

@@ -426,7 +426,8 @@ class Poster:
             out.append({k: r[k] for k in ("id", "clip_id", "campaign", "platform", "status", "due", "url", "error", "posted_at", "submitted_at", "submit_state", "submit_note")}
                        | {"account": (accounts.get(r["account"]) or {}).get("name") or "account not connected",
                           "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",
-                          "submit_url": (submit.page_of(camp) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None})
+                          "submit_url": (submit.page_of(camp) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None,
+                          "missed": self.missed(r, camp, now)})
         setup = []
         for c in camps.values():
             if c["active"]:
@@ -442,8 +443,40 @@ class Poster:
                             for k, t in (s.get("account_pause") or {}).items() if t > now and k in accounts],
                 "paused": [{"service": k, "until": t, "why": w} for k, (t, w) in self.pause.items() if t > now]}
 
+    def missed(self, r: dict, camp: dict, now: float) -> bool:
+        """Live, but its link wasn't handed in while it counted: nothing left to do. "unsure" isn't
+        missed: Submit was pressed, so it needs a look."""
+        mins = submit_minutes(camp)
+        return bool(r["status"] == "posted" and not r["submitted_at"] and r["submit_state"] != "unsure"
+                    and mins and r["posted_at"] and now > r["posted_at"] + mins * 60)
+
     def to_submit(self) -> int:
-        return len(self.rows("status='posted' AND submitted_at IS NULL"))
+        camps, now = {c["name"]: c for c in self.store.campaigns()}, time.time()
+        return sum(1 for r in self.rows("status='posted' AND submitted_at IS NULL") if not self.missed(r, camps.get(r["campaign"]) or {}, now))
+
+    def numbers(self) -> dict:
+        """What the overview counts: posts (one clip on three platforms is three), and the approved
+        clips that are out on some platforms but not all."""
+        week, out = time.time() - 7 * 86400, {"live": 0, "week": 0, "line": 0, "partly": 0, "campaigns": {}}
+        approved = {c["id"] for c in self.store.clips("approved", limit=5000)}
+        partly = set()
+        for r in self.rows():
+            c = out["campaigns"].setdefault(r["campaign"], {"live": 0, "line": 0, "partly": 0})
+            if r["status"] == "posted":
+                out["live"] += 1
+                c["live"] += 1
+                out["week"] += (r["posted_at"] or 0) >= week
+                if r["clip_id"] in approved and r["clip_id"] not in partly:
+                    partly.add(r["clip_id"])
+                    c["partly"] += 1
+            elif r["status"] != "failed":
+                out["line"] += 1
+                c["line"] += 1
+        # clips marked posted by hand have no post of their own here: they count once
+        hand = [c for c in self.store.clips("posted", limit=5000) if not self.rows("clip_id=? AND status='posted'", (c["id"],))]
+        for h in hand:
+            out["campaigns"].setdefault(h["campaign"], {"live": 0, "line": 0, "partly": 0})["live"] += 1
+        return {**out, "partly": len(partly), "live": out["live"] + len(hand), "week": out["week"] + sum(1 for h in hand if h["updated"] >= week), "by_hand": len(hand)}
 
     def problems(self) -> list[tuple[str, str, str]]:
         out, accounts = [], {a["id"]: a for a in self.accounts()}
@@ -458,7 +491,9 @@ class Poster:
             if a is None or a["problem"]:
                 out.append(("warn", f"{a['name'] if a else 'A posting account'} can't be posted to",
                             f"Used by {', '.join(names)}. {a['problem'] if a else 'It is no longer connected on Buffer or Zernio'}. Then press Refresh accounts."))
-        late = self.rows("status='posted' AND submitted_at IS NULL AND submit_state IS NOT NULL")
+        camps, now = {c["name"]: c for c in self.store.campaigns()}, time.time()        # missed ones are only news for a day
+        late = [r for r in self.rows("status='posted' AND submitted_at IS NULL AND submit_state IS NOT NULL")
+                if now - (r["posted_at"] or now) < 86400 or not self.missed(r, camps.get(r["campaign"]) or {}, now)]
         if late:
             out.append(("warn", f"{len(late)} link{'s' if len(late) > 1 else ''} not handed in by the add-on", (late[0]["submit_note"] or "")[:200]))
         failed = self.rows("status='failed'")
