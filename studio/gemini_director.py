@@ -395,6 +395,15 @@ FULL_CAMERA = ("HARD RULE OF THIS CAMPAIGN: the streamer fills the whole frame, 
                "streamer's face in the picture; with another person there, follow whoever the moment is about but never lose the streamer for long.")
 
 
+SHOW = ("\n\nTHIS IS AN EDITED SHOW ({show}), not a stream: several people, no webcam, no game screen, no chat. The people in it "
+        "take the streamer's place. Good clips: one strong line, story, speech, joke or play that stands on its own, with the "
+        "people in it. Skip the show's intro, trailer parts, sponsor reads and end cards. Name someone only if they are named in it.")
+SHOW_EDIT = (" The picture is a normal wide camera shot that changes often: use person_full on whoever talks or matters, wide only when two "
+             "people or a play don't fit in a portrait crop, never split, screen_pip or cam_only. Start a new shot, with its own x, at every "
+             "picture change where the person stands somewhere else, or a crop shows an empty part of the frame. Keep lower-third name "
+             "labels and logos out of the crop or whole, never cut in half. Many of the people are children: be kind to them in every word.")
+
+
 def build_prompt(ctx: dict) -> str:
     from studio.director import transcript_text
     c = ctx["campaign"]
@@ -435,6 +444,8 @@ def build_prompt(ctx: dict) -> str:
                      "jump-cut; cuts elsewhere are moved to the nearest one)\n" + ", ".join(f"{p:.1f}" for p in pauses(words)))
     if c.get("full_camera") and not reel:
         parts.append(FULL_CAMERA)
+    if c.get("show") and not reel:
+        parts.append(SHOW.format(show=c["show"]).strip() + SHOW_EDIT)
     if ctx.get("roster"):
         parts.append("ROSTERS (who wears which number; the only spelling of names to use)\n" + footage.roster_text(ctx["roster"]))
     if ctx.get("notes"):

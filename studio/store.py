@@ -43,9 +43,10 @@ CAMPAIGN_DEFAULTS = {
     "paid_label": True,                  # TikTok's "Paid partnership" label
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they
     "full_camera": False,                # the streamer must fill the frame: no split views, no game or page beside them
+    "show": "",                          # an edited show on a YouTube channel: only its videos (name in the title or at the top of the description), no webcam
     "games": [],                         # only clip these games (Twitch category / stream title); [] = any
     "logo_path": None, "logo_corner": None, "logo_scale": 0.16, "logo_opacity": 0.92,
-    "intro_path": None, "outro_path": None, "font_path": None, "font_name": None, "extra_hype_tokens": [],
+    "intro_path": None, "outro_path": None, "music_path": None, "font_path": None, "font_name": None, "extra_hype_tokens": [],
 }
 
 CLIP_STATUSES = ("queued", "editing", "review", "approved", "rejected", "posted", "failed")
@@ -210,6 +211,7 @@ class Store:
             c["footage"] = footage.links(asked)
             if asked and str(asked).strip() and not c["footage"]:
                 raise ValueError("no clipro.tv links found in the supplied footage")
+            c["show"] = (c.get("show") or "").strip()
             c["language"] = (c.get("language") or "").strip().lower()[:2]
             chans = []
             for ch in c.get("channels") or []:

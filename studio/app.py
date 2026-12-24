@@ -363,8 +363,8 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
 
     @app.post("/api/campaigns/{slug}/asset")
     async def upload_asset(slug: str, kind: str = Form(...), file: UploadFile = File(...)):
-        if kind not in ("logo", "intro", "outro", "font"):
-            raise HTTPException(400, "kind must be logo, intro, outro or font")
+        if kind not in ("logo", "intro", "outro", "music", "font"):
+            raise HTTPException(400, "kind must be logo, intro, outro, music or font")
         try:
             return store.save_asset(slug, kind, file.filename or kind, await file.read())
         except KeyError:

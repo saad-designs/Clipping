@@ -205,14 +205,36 @@ def twitch_vods(login: str, since: float) -> tuple[list[dict], list[dict]]:
     return vods, clips
 
 
-def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: str = "") -> list[dict]:
+def _youtube_v(full: dict) -> dict:
+    return {"id": full["id"], "title": full.get("title") or "", "duration": float(full.get("duration") or 0),
+            "created": float(full.get("timestamp") or 0), "url": f"https://www.youtube.com/watch?v={full['id']}",
+            "heatmap": [[float(h["start_time"]), float(h["end_time"]), float(h["value"])] for h in full.get("heatmap") or []]}
+
+
+def youtube_video(url: str) -> tuple[dict, dict]:
+    """One video by its link: (channel, video) as clip_vod() takes them."""
+    import yt_dlp
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as y:
+        full = y.extract_info(url, download=False)
+    login = (full.get("uploader_id") or full.get("channel_id") or "youtube").lstrip("@")
+    return {"platform": "youtube", "login": login}, _youtube_v(full)
+
+
+def of_show(show: str, full: dict) -> bool:
+    """Is this video an episode of the show? Its name is in the title or opens the description (further
+    down, channels link to their other shows)."""
+    return not show or show.lower() in f"{full.get('title') or ''}\n{(full.get('description') or '')[:300]}".lower()
+
+
+def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: str = "", show: str = "") -> list[dict]:
     """Finished videos on a YouTube channel newer than `since`: uploads (/videos) AND past live
     streams (/streams). Flat listings have no dates, so each new candidate is looked up once
     for its real upload time and its "most replayed" heatmap (a viewer signal for the scout)."""
     import yt_dlp
     base = f"https://www.youtube.com/channel/{handle}" if handle.startswith("UC") else f"https://www.youtube.com/@{handle.lstrip('@')}"
     entries, ids = [], set()
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True, "playlistend": 10}) as y:
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
+                           "playlistend": 40 if show and since < time.time() - 10 * 86400 else 10}) as y:
         for tab in ("/videos", "/streams"):
             try:
                 info = y.extract_info(base + tab, download=False)
@@ -234,12 +256,10 @@ def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: s
                 log.info("youtube %s: %s", e["id"], str(err)[:120])
                 continue
             created = float(full.get("timestamp") or 0)
-            if created and created <= since:
+            if (created and created <= since) or not of_show(show, full):
                 continue
-            out.append({"id": e["id"], "title": full.get("title") or e.get("title", ""),
-                        "duration": float(full.get("duration") or e.get("duration") or 0), "created": created,
-                        "url": f"https://www.youtube.com/watch?v={e['id']}",
-                        "heatmap": [[float(h["start_time"]), float(h["end_time"]), float(h["value"])] for h in full.get("heatmap") or []]})
+            v = _youtube_v({**full, "id": e["id"]})
+            out.append({**v, "title": v["title"] or e.get("title", ""), "duration": v["duration"] or float(e.get("duration") or 0)})
     return out
 
 
@@ -401,7 +421,7 @@ def list_vods(ch: dict, since: float, seen: set, campaign: str) -> tuple[list[di
     if ch["platform"] == "twitch":
         return twitch_vods(ch["login"], since)
     if ch["platform"] == "youtube":
-        return youtube_vods(ch["login"], since, seen, campaign), []
+        return youtube_vods(ch["login"], since, seen, campaign, ch.get("show") or ""), []
     if ch["platform"] == "kick":
         return kick_vods(ch["login"], since), []
     return [], []
@@ -497,7 +517,7 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
             since = max(store.last_sweep(key), time.time() - max_age_days * 86400)
             try:
                 on_status(f"checking {key} for finished streams")
-                vods, clips = list_vods(ch, since, seen, camp["name"])
+                vods, clips = list_vods({**ch, "show": camp.get("show")}, since, seen, camp["name"])
                 for v in vods:
                     vkey = f"{ch['platform']}:{v['id']}:{camp['name']}"
                     if vkey in seen:
@@ -538,7 +558,7 @@ def more(store, campaign: str, want: int = 3, days: float = 14.0, on_status=lamb
         key = f"{ch['platform']}:{ch['login']}"
         try:
             on_status(f"looking for more in {key}")
-            vods, clips = list_vods(ch, time.time() - days * 86400, set(), camp["name"])
+            vods, clips = list_vods({**ch, "show": camp.get("show")}, time.time() - days * 86400, set(), camp["name"])
             found += [(v, ch, clips) for v in vods]
         except Exception as e:
             result["errors"].append(f"{key}: {type(e).__name__}: {str(e)[:200]}")

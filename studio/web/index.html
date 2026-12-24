@@ -1206,6 +1206,7 @@ function campaignForm(c, saved = !!c) {
       <div><button type="button" id="addchan" class="sm">${icon("plus", "sm")}Add streamer</button></div>
       <label class="f">Only these games <span class="hint">Comma-separated, as Twitch names them. Only parts of a stream showing one of these get clipped. Empty = any game.</span>
         <input name="games" value="${esc((c?.games || []).join(", "))}" placeholder="e.g. Grand Theft Auto VI, GTA"></label>
+      <label class="f">Only this show <span class="hint">For a YouTube channel with several shows: only videos with this name in the title or at the top of the description get clipped. Leave empty for streamers.</span><input name="show" value="${esc(c?.show || "")}"></label>
       <label class="chk"><input type="checkbox" name="full_camera" ${c?.full_camera ? "checked" : ""}> The streamer must fill the frame. For campaigns that ban split screen: only full-camera parts of a stream get clipped, never a game or page with a small webcam</label>`)}
     ${sec("Supplied footage", "For campaigns that give you highlight videos instead of a streamer.", `<label class="f">Highlight links <span class="hint">clipro.tv links, newest game first. Loose Cut takes the next game whenever fewer than 8 clips are waiting to be reviewed or posted. Two links of the same game count as one.</span>
         <textarea name="footage" rows="4" placeholder="https://clipro.tv/player?publishJobID=...">${esc((c?.footage || []).join("\n"))}</textarea></label>
@@ -1242,7 +1243,7 @@ function campaignForm(c, saved = !!c) {
       `${assetRow(c, "logo", "Logo", "image/png,image/webp,image/jpeg")}
       <div class="grid-f"><label class="f">Logo corner <select name="logo_corner">${["top_right", "top_left", "bottom_right", "bottom_left"].map((k) => `<option value="${k}" ${c?.logo_corner === k ? "selected" : ""}>${k.replace("_", " ")}</option>`).join("")}</select></label>
         <label class="f">Logo size <input type="number" step="0.01" min="0.06" max="0.4" name="logo_scale" value="${v("logo_scale", 0.16)}"></label></div>
-      ${assetRow(c, "intro", "Intro", "video/*")}${assetRow(c, "outro", "Outro", "video/*")}${assetRow(c, "font", "Font", ".ttf,.otf")}`)}
+      ${assetRow(c, "intro", "Intro", "video/*")}${assetRow(c, "outro", "Outro", "video/*")}${assetRow(c, "music", "Background music", "audio/*")}${assetRow(c, "font", "Font", ".ttf,.otf")}`)}
     <div class="savebar">${saved ? `<button type="button" class="bad" id="cdel" style="margin-right:auto">Delete</button>` : ""}<button class="primary" type="submit">${icon("check", "sm")}Save campaign</button></div>
   </form>`;
 }
@@ -1256,7 +1257,7 @@ function readCampaign() {
   return { ...c, slug: c.slug, name: fd.get("name"), url: fd.get("url"), brief: fd.get("brief"), active: fd.get("active") === "true",
     channels: chans, min_seconds: +fd.get("min_seconds"), max_seconds: +fd.get("max_seconds"), target_seconds: +fd.get("target_seconds"), clips_per_stream: +fd.get("clips_per_stream") || 5,
     games: String(fd.get("games") || "").split(",").map((g) => g.trim()).filter(Boolean),
-    required_text: String(fd.get("required_text") || "").split(/\s+/).filter(Boolean), cta: fd.get("cta"), cta_on_clip: !!fd.get("cta_on_clip"), full_camera: !!fd.get("full_camera"), footage: String(fd.get("footage") || "").trim(), language: fd.get("language") || "", banned: fd.get("banned"),
+    required_text: String(fd.get("required_text") || "").split(/\s+/).filter(Boolean), cta: fd.get("cta"), cta_on_clip: !!fd.get("cta_on_clip"), full_camera: !!fd.get("full_camera"), show: String(fd.get("show") || "").trim(), footage: String(fd.get("footage") || "").trim(), language: fd.get("language") || "", banned: fd.get("banned"),
     layout: fd.get("layout") || null, caption_style: fd.get("caption_style") || null, hook: fd.get("hook") === "true", pronoun: fd.get("pronoun") || "they",
     brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale"),
     platforms: Object.keys(PLAT).filter((k) => fd.get("plat_" + k)), accounts: Object.fromEntries(Object.keys(PLAT).map((k) => [k, fd.get("acc_" + k)]).filter(([, v]) => v)),

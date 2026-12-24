@@ -303,6 +303,13 @@ Reach's YourRAGE campaign ($10,000 pool, until 22 January) bans split screen: he
 - State Dec 23: only the Twitch channel is set up (his YouTube is already edited video). loose.cut picked on all three, `auto_submit` on (the user confirmed the requirements). X is allowed too, but posting there is by hand.
 - The Samsung campaign was set up and dropped the same day; its clips and files are deleted, nothing was posted.
 
+## 9k. Edited shows and background music: DAZN Miles That Matter (Dec 25)
+The user started on a second clipping platform (green site, name not known yet). Its links are handed in by hand: the add-on only knows contentrewards.com.
+- Campaign field `show`: only videos of a YouTube channel with that name in the title or at the top of the description (`sweep.of_show`). No webcam search; scout and director get `gemini_director.SHOW`. Channel `whistlesports`.
+- Campaign file `music_path` (Files -> Background music): looped 15 dB under the voice, ducked while someone talks, faded out (`render.MUSIC_UNDER`). Without a file there is no music, and this campaign requires it. Pixabay's licence allows it without credit; FreePD closed.
+- "Add a video" with a YouTube link goes through the Gemini scout when Gemini is on.
+- Pays $75 per 1M views. The post text says the full video is in the bio, so the bio must link https://www.youtube.com/watch?v=CjuZsPcXJHw. No accounts picked yet (the user's call).
+
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
 

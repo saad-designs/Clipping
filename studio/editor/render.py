@@ -22,6 +22,7 @@ W, H = 1080, 1920
 SFX_DIR = Path(__file__).resolve().parent.parent / "assets" / "sfx"
 SFX = {p.stem for p in SFX_DIR.glob("*.wav")}
 CAM_SHARE = 0.38          # facecam_split: top part of the frame for the webcam
+MUSIC_UNDER = 15           # dB: background music this far under the voice, and lower still while someone talks
 SFX_LEVEL = 0.6           # sounds sit under the voice (the files peak near full scale)
 TARGET_LUFS = -14.0
 
@@ -333,6 +334,12 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
             inputs += ["-i", str(SFX_DIR / f"{s['sound']}.wav")]
             n_in += 1
 
+    music, music_in = campaign.get("music_path"), None
+    if music and Path(music).exists():
+        inputs += ["-stream_loop", "-1", "-i", str(Path(music).resolve())]
+        music_in = n_in
+        n_in += 1
+
     enc = encode.pick(encoder)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -378,6 +385,13 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
                 mix.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={min(vol, 0.5) * SFX_LEVEL:.3f},"
                            f"adelay={ms}|{ms}[s{idx}]")
                 labels.append(f"[s{idx}]")
+            if music_in is not None:
+                level = stream_gain(Path(music), 0, 60) - MUSIC_UNDER
+                mix[0] = mix[0].replace("[a0]", ",aformat=channel_layouts=stereo,asplit=2[a0][key]")
+                mix.append(f"[{music_in}:a]aresample=48000,aformat=channel_layouts=stereo,volume={level:.2f}dB,atrim=0:{dur:.2f},"
+                           f"afade=t=in:d=0.4,afade=t=out:st={max(0.0, dur - 1.2):.2f}:d=1.2[bed]")
+                mix.append("[bed][key]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=500[music]")
+                labels.append("[music]")
             if len(labels) > 1:
                 mix.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[am]")
                 src_a = "[am]"

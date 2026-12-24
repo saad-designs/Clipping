@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import threading
 import time
@@ -280,6 +281,14 @@ class Worker:
                                    on_status=lambda m: setattr(self, "status", m), avoid=done)
                     self.store.mark_vod(footage.key(v["id"], camp))
                 return
+            s = self.store.settings()
+            if re.search(r"(youtube\.com|youtu\.be)/", job["source"]) and s.get("director") == "gemini" and s.get("gemini_api_key"):
+                from studio import sweep                # the scout watches it, like a new video of a channel
+                ch, v = sweep.youtube_video(job["source"])
+                sweep.clip_vod(self.store, {**camp, "games": []}, ch, v, [], job.get("top", 5), on_status=lambda m: setattr(self, "status", m),
+                               avoid=tuple(sweep.clipped_at(self.store, camp["name"], "youtube", v["id"])))
+                self.store.mark_vod(f"youtube:{v['id']}:{camp['name']}")
+                return
             cfg = {"output_dir": self.store.root / "vod_work", "vod": {"top": job.get("top", 5), "min_gap_seconds": 90,
                                                                        "whisper_model": "base"}}
             picks = vod.run(job["source"], "picks", cfg, job.get("top", 5),
@@ -393,7 +402,7 @@ class Worker:
             if not words and has_audio:      # empty = nothing said, or whisper failed last time: try again
                 self.status = f"#{cid}: transcribing"
                 ws, lang = transcribe.transcribe_full(src, transcribe.best_model(s.get("whisper_model") or "small", camp.get("language")),
-                                                      camp.get("language") or s.get("language"), hint=". ".join([meta.get("vod_title") or "", ", ".join(footage.players(roster) or meta.get("names") or [])]) if reel else "") \
+                                                      camp.get("language") or s.get("language"), hint=". ".join([meta.get("vod_title") or "", ", ".join(footage.players(roster) or meta.get("names") or [])]) if reel else (meta.get("vod_title") or "") if camp.get("show") else "") \
                     if has_audio else ([], None)
                 words = [[round(w.start, 2), round(w.end, 2), w.text] for w in ws]
                 meta["language"] = lang
@@ -503,6 +512,8 @@ class Worker:
         """The campaign's per-channel setting wins: a drawn box, 'none', or automatic detection."""
         if footage.is_footage(channel):          # a broadcast: no webcam
             return {"kind": "none", "source": "footage"}
+        if camp.get("show"):                     # an edited show: faces everywhere, never a webcam box
+            return {"kind": "none", "source": "campaign"}
         if camp.get("full_camera"):
             return {"kind": "camera", "source": "campaign"}
         setting = "auto"

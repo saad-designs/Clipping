@@ -159,6 +159,8 @@ def scan_piece(key: str, video: bytes, campaign: dict, streamer: str, hint: str,
             prompt += f"\n\nROSTERS (jersey numbers; a number you read or a name you hear decides who it is)\n{roster}"
     if campaign.get("full_camera") and not reel:
         prompt += FULL_CAMERA
+    if campaign.get("show") and not reel:
+        prompt += gd.SHOW.format(show=campaign["show"])
     if lessons:
         prompt += "\n\nMOMENTS THE USER TURNED DOWN BEFORE (don't pick moments like these):\n" + lessons
     decision, model = gd.ask(key, video, prompt, schema=SCAN_SCHEMA, system=REEL_SYSTEM if reel else SCAN_SYSTEM)
