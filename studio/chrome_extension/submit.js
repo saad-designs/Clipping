@@ -23,8 +23,12 @@
     if (!open) return await finish("failed", "The Submit clip button isn't on the campaign's page");
     if (!(await until(() => !open.disabled && open.getAttribute("aria-disabled") !== "true", 5000)))
       return await finish("failed", "The campaign isn't taking clips right now (paused or out of budget?)");
-    open.click();
-    const box = await until(form, 10000);
+    // the button can be there before the page reacts to it: click again until the window opens
+    let box = null;
+    for (let i = 0; i < 8 && !box; i++) {
+      (buttons(document)[0] || open).click();
+      box = await until(form, 4000);
+    }
     if (!box) return await finish("failed", "The submit window didn't open");
     const link = box.querySelector("input[type=url]");
     link.focus();

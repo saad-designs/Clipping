@@ -85,10 +85,10 @@ class SubmitTests(Base):
 
     def test_a_slow_page_is_tried_once_more(self):
         self.live()
-        for i, state in enumerate((None, None)):
+        for i, (state, note) in enumerate(((None, "The Submit clip button isn't on the campaign's page"), (None, "The submit window didn't open"))):
             self.s.tick()
             self.s.fetch(self.token())
-            self.assertTrue(self.s.report(self.token(), "failed", "The Submit clip button isn't on the campaign's page"))
+            self.assertTrue(self.s.report(self.token(), "failed", note))
             self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (i + 1, state))
         self.s.tick()
         self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (2, "failed"))
@@ -177,6 +177,12 @@ class AddonTests(unittest.TestCase):
         self.assertEqual((r["log"], r["sent"]), ([["tested", ""]], []))
         r = self.run_addon(form=FORM2, answer="This was already submitted")
         self.assertEqual(r["log"][-1][0], "unsure")
+
+    def test_a_button_that_ignores_the_first_clicks(self):
+        slow = FORM.replace("onclick=\"document.querySelector('#d').hidden=false\"", "onclick=\"window.n=(window.n||0)+1;if(n>2)document.querySelector('#d').hidden=false\"")
+        self.assertNotEqual(slow, FORM)
+        r = self.run_addon(form=slow)
+        self.assertEqual((r["log"][-1], r["sent"]), (["done", "Clip submitted"], ["https://www.instagram.com/reel/abc/"]))
 
     def test_refusal_is_not_called_done(self):
         self.assertEqual(self.run_addon(answer="This clip was already submitted")["log"][-1][0], "unsure")
