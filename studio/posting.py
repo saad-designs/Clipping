@@ -207,6 +207,8 @@ class Poster:
 
     # ---- handing over ----------------------------------------------------------------
     def text_for(self, clip: dict, camp: dict, platform: str) -> tuple[str, str]:
+        if camp.get("needs_music") and not (clip["plan"] or {}).get("music"):
+            raise PostError("this clip has no background music, which the campaign requires. Upload a track under the campaign's Files, then re-edit the clip")
         title, text = postcopy.for_platform(clip["plan"], camp, platform)
         everything = f"{title}\n{text}".lower()
         missing = [t for t in camp.get("required_text") or [] if t.lower() not in everything]

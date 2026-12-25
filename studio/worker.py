@@ -464,6 +464,7 @@ class Worker:
             self.keep_version(clip)       # a re-edit never throws the old edit away
 
             def render(p):
+                p["music"] = bool(camp.get("music_path") and Path(camp["music_path"]).is_file())      # checked before posting
                 render_mod.render(src, p, out, camp, director.streamer_words(word_objs, p), p.get("facecam") or fc,
                                   {"size": 104, "words_per_line": 3, "uppercase": True}, s.get("encoder") or "auto")
             render(plan)

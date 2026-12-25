@@ -81,6 +81,22 @@ class Base(unittest.TestCase):
         return cid
 
 
+class MusicTests(Base):
+    def test_a_clip_without_the_required_music_never_goes_out(self):
+        camp = self.camp(needs_music=True)
+        cid = self.clip()
+        self.p.tick()
+        self.assertEqual(self.buffer.made, [])
+        row = self.p.rows()[0]
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("background music", row["error"])
+        clip = self.store.clip(cid)
+        with self.assertRaises(PostError):
+            self.p.text_for(clip, camp, "instagram")
+        clip["plan"]["music"] = True
+        self.assertIn("#x", self.p.text_for(clip, camp, "instagram")[1])
+
+
 class PlanTests(Base):
     def test_platforms_come_from_the_brief_until_set(self):
         g = posting.guess_platforms

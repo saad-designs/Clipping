@@ -43,6 +43,7 @@ CAMPAIGN_DEFAULTS = {
     "paid_label": True,                  # TikTok's "Paid partnership" label
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they
     "full_camera": False,                # the streamer must fill the frame: no split views, no game or page beside them
+    "needs_music": False,                # the campaign turns down clips without background music: such clips are never posted
     "show": "",                          # an edited show on a YouTube channel: only its videos (name in the title or at the top of the description), no webcam
     "games": [],                         # only clip these games (Twitch category / stream title); [] = any
     "logo_path": None, "logo_corner": None, "logo_scale": 0.16, "logo_opacity": 0.92,
