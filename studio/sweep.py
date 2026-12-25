@@ -186,6 +186,12 @@ def allowed_ranges(v: dict, games: list[str]) -> list[tuple[float, float]] | Non
     return [(s, e) for s, e, game in parts if hit(game) or (not game and hit(v.get("title")))]
 
 
+def ended(created: float, seconds: float) -> float:
+    """When a stream was over. What counts as new since the last check is its end, not its start: a
+    stream that was still live at that check started before it, and would be skipped for good."""
+    return created + (seconds or 0)
+
+
 def twitch_vods(login: str, since: float) -> tuple[list[dict], list[dict]]:
     """Finished VODs newer than `since`, and the channel's popular clips this week (with offsets)."""
     q = ('query { user(login:"%s") { videos(first: 10, type: ARCHIVE) { edges { node { id title lengthSeconds createdAt status '
@@ -197,7 +203,7 @@ def twitch_vods(login: str, since: float) -> tuple[list[dict], list[dict]]:
     vods = []
     for e in ((user.get("videos") or {}).get("edges") or []):
         n = e["node"]
-        if n.get("status") == "RECORDED" and _ts(n["createdAt"]) > since:
+        if n.get("status") == "RECORDED" and ended(_ts(n["createdAt"]), float(n.get("lengthSeconds") or 0)) > since:
             vods.append({"id": n["id"], "title": n.get("title", ""), "duration": float(n.get("lengthSeconds") or 0),
                          "created": _ts(n["createdAt"]), "url": f"https://www.twitch.tv/videos/{n['id']}",
                          "chapters": _chapters(n)})
@@ -256,7 +262,7 @@ def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: s
                 log.info("youtube %s: %s", e["id"], str(err)[:120])
                 continue
             created = float(full.get("timestamp") or 0)
-            if (created and created <= since) or not of_show(show, full):
+            if (created and ended(created, float(full.get("duration") or 0)) <= since) or not of_show(show, full):
                 continue
             v = _youtube_v({**full, "id": e["id"]})
             out.append({**v, "title": v["title"] or e.get("title", ""), "duration": v["duration"] or float(e.get("duration") or 0)})
@@ -271,7 +277,7 @@ def kick_vods(slug: str, since: float) -> list[dict]:
     for v in r.json() or []:
         video = v.get("video") or {}
         created = _ts((v.get("created_at") or "").replace(" ", "T")) if v.get("created_at") else 0
-        if v.get("is_live") or not video.get("uuid") or created <= since:
+        if v.get("is_live") or not video.get("uuid") or ended(created, float(v.get("duration") or 0) / 1000) <= since:
             continue
         out.append({"id": video["uuid"], "title": v.get("session_title", ""), "duration": float(v.get("duration") or 0) / 1000,
                     "created": created, "url": f"https://kick.com/video/{video['uuid']}", "m3u8": v.get("source")})

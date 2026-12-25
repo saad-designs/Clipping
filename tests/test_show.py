@@ -57,6 +57,16 @@ def test_only_episodes_of_the_show():
         assert (ch, v["title"], v["duration"]) == ({"platform": "youtube", "login": "whistlesports"}, "Greg wins", 1400.0)
 
 
+def test_a_stream_that_was_live_at_the_last_check_is_found():
+    from datetime import datetime, timezone
+    iso = lambda ago: datetime.fromtimestamp(NOW - ago, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    node = lambda i, ago, hours: {"node": {"id": i, "title": i, "status": "RECORDED", "createdAt": iso(ago), "lengthSeconds": int(hours * 3600)}}
+    vods = {"edges": [node("live-then", 10 * 3600, 8), node("older", 30 * 3600, 5)]}
+    with mock.patch.object(sweep, "_gql", return_value={"data": {"user": {"videos": vods, "clips": {"edges": []}}}}):
+        assert [v["id"] for v in sweep.twitch_vods("a", NOW - 4 * 3600)[0]] == ["live-then"]      # started 10 h ago, ended 2 h ago
+        assert sweep.twitch_vods("a", NOW - 3600)[0] == []
+
+
 def test_a_pasted_youtube_link_is_scouted(store):
     store.save_settings({"director": "gemini", "gemini_api_key": "k"})
     store.save_campaign({"name": "DAZN", "show": " Miles That Matter ", "games": []})
