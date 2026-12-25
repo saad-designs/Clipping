@@ -5,7 +5,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from studio.editor import shots
+from studio.editor import facecam, shots
 from studio.editor.render import Timeline
 from studio.editor.transcribe import Word
 
@@ -46,10 +46,26 @@ def test_a_scrap_of_another_picture_is_dropped_but_never_speech_or_length():
 
 def test_only_a_face_seen_steadily_where_the_director_said_is_followed():
     found = [(t / 3, [(0.6 + t * 0.01, 0.1)] + ([(0.1, 0.1)] if t == 4 else [])) for t in range(9)]
-    assert [p["x"] for p in shots.one_face(found, lambda t: 0.55)][:2] == [0.6, 0.61]
-    assert shots.one_face(found, lambda t: 0.3) == []              # a bystander: the speaker is somewhere else
+    assert [p["x"] for p in shots.one_face(found, lambda t: 0.55)][:2] == pytest.approx([0.6, 0.61], abs=0.011)
+    assert shots.one_face(found, lambda t: 0.2) == []              # a bystander: the speaker is somewhere else
+    two = [(t / 3, [(0.35, 0.09), (0.65, 0.09)]) for t in range(9)]
+    assert shots.one_face(two, lambda t: 0.5) == [] and shots.one_face(two, lambda t: 0.36)[0]["x"] == 0.35
     assert shots.one_face([(t / 3, [(0.5, 0.1)] if t < 12 or t > 18 else []) for t in range(30)], lambda t: 0.5) == []   # lost for 2 s
     assert shots.one_face([(t / 3, [(0.5, 0.1)] if t == 2 else []) for t in range(9)], lambda t: 0.5) == []
+
+
+def test_the_view_glides_instead_of_twitching():
+    still = [{"t": i / 10, "x": 0.5 + (0.01 if i % 2 else -0.01)} for i in range(60)]
+    assert len(shots.glide(still)) == 2
+    pan = [{"t": i / 10, "x": 0.3 if i < 20 else min(0.3 + (i - 20) * 0.05, 0.7)} for i in range(60)]
+    path = shots.glide(pan)
+    assert 4 <= len(path) <= 8
+    assert all(abs(np.interp(p["t"], [k["t"] for k in path], [k["x"] for k in path]) - p["x"]) < 0.08 for p in pan)
+
+
+def test_the_face_model_is_there_and_finds_nothing_in_an_empty_picture():
+    assert facecam.FACE_MODEL.exists()
+    assert facecam.faces([np.zeros((540, 960, 3), np.uint8)]) == [[]]
 
 
 def test_close_views_stay_only_where_a_face_can_be_followed():

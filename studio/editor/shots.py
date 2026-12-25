@@ -107,7 +107,7 @@ def faces_at(src: Path, start: float, dur: float, fps: float = 1.0) -> list[tupl
     size = fcm.SAMPLE_W * fcm.SAMPLE_H * 3
     frames = [np.frombuffer(raw[i:i + size], np.uint8).reshape(fcm.SAMPLE_H, fcm.SAMPLE_W, 3)
               for i in range(0, len(raw) - size + 1, size)]
-    return [(start + i / fps, [(x + w / 2) / fcm.SAMPLE_W for x, _, w, _ in boxes]) for i, boxes in enumerate(fcm._detect(frames))]
+    return [(start + i / fps, [x for x, _ in faces]) for i, faces in enumerate(fcm.faces(frames))]
 
 
 def snap(found: list[tuple[float, list[float]]], guess, reach: float = 0.2) -> list[dict]:
@@ -146,7 +146,7 @@ def track(src: Path, plan: dict) -> list[dict]:
 # ---- edited shows: follow the video's own cuts ------------------------------------
 
 REACH = 2.0             # a planned change this close to a real cut belongs on it
-STEP = 1 / 3            # handheld cameras swing: look for the face three times a second
+STEP = 0.1              # handheld cameras swing: look for the face ten times a second
 
 
 def spikes(diffs, fps: float) -> list[float]:
@@ -206,9 +206,8 @@ def move_to_cuts(shots: list[dict], segments: list, cuts: list[float]) -> list[d
 
 
 def one_face(found: list[tuple[float, list[tuple[float, float]]]], guess) -> list[dict]:
-    """The face to follow in one uncut piece, or [] when it isn't certain. The face finder misses people in caps
-    seen from the side and then offers a bystander, so a face only counts if it is seen most of the time,
-    without long gaps or jumps, and is where the director said the person is."""
+    """The face to follow in one uncut piece, or [] when it isn't certain: it has to be seen most of the time,
+    without long gaps, near where the director said the person is, and stand out from the other faces."""
     chains: list[list[tuple[float, float, float]]] = []
     for t, faces in found:
         for x, w in faces:
@@ -218,24 +217,44 @@ def one_face(found: list[tuple[float, list[tuple[float, float]]]], guess) -> lis
             else:
                 chains.append([(t, x, w)])
 
-    def sure(c) -> bool:
+    def score(c) -> float:
         times = [found[0][0], *[p[0] for p in c], found[-1][0]]
-        return (len(c) >= 0.6 * len(found) and max(q - p for p, q in zip(times, times[1:])) <= 1.4
-                and float(np.median([abs(x - guess(t)) for t, x, _ in c])) <= 0.15)
-    chains = [c for c in chains if sure(c)]
-    if not chains:
+        away = float(np.median([abs(x - guess(t)) for t, x, _ in c]))
+        if len(c) < 0.6 * len(found) or max(q - p for p, q in zip(times, times[1:])) > 1.4 or away > 0.2:
+            return 0.0
+        return len(c) * float(np.median([w for _, _, w in c])) * (1 - away) ** 3
+    ranked = sorted(((score(c), i) for i, c in enumerate(chains)), reverse=True)
+    if not ranked or ranked[0][0] <= 0:
         return []
-    best = max(chains, key=lambda c: len(c) * float(np.median([w for _, _, w in c])))
-    return [{"t": round(t, 2), "x": round(x, 3)} for t, x, _ in best]
+    best = chains[ranked[0][1]]
+    middle = lambda c: float(np.median([x for _, x, _ in c]))
+    if any(sc > 0.7 * ranked[0][0] and abs(middle(chains[i]) - middle(best)) > 0.12 for sc, i in ranked[1:]):
+        return []             # two people who could both be meant, too far apart for one close view
+    xs = [x for _, x, _ in best]
+    return [{"t": round(t, 2), "x": round(float(np.median(xs[max(0, i - 1):i + 2])), 3)} for i, (t, _, _) in enumerate(best)]
+
+
+def glide(pts: list[dict], slack: float = 0.03) -> list[dict]:
+    """Few points instead of ten a second: the view moves in steady glides and still keeps up with a fast pan."""
+    if len(pts) < 3:
+        return pts
+    ts = np.array([p["t"] for p in pts])
+    xs = np.convolve(np.pad([p["x"] for p in pts], 2, mode="edge"), np.ones(5) / 5, "valid")      # half a second
+
+    def keep(i: int, j: int) -> list[int]:
+        off = np.abs(xs[i:j + 1] - np.interp(ts[i:j + 1], [ts[i], ts[j]], [xs[i], xs[j]]))
+        k = i + int(off.argmax())
+        return keep(i, k)[:-1] + keep(k, j) if off.max() > slack and i < k < j else [i, j]
+    return [{"t": float(ts[i]), "x": round(float(xs[i]), 3)} for i in keep(0, len(pts) - 1)]
 
 
 def faces_wide_at(src: Path, start: float, dur: float) -> list[tuple[float, list[tuple[float, float]]]]:
     raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(src), "-an", "-vf",
-                          f"fps=30:start_time=0,select='not(mod(n,10))',scale={fcm.SAMPLE_W}:{fcm.SAMPLE_H}", "-fps_mode", "passthrough",
+                          f"fps=30:start_time=0,select='not(mod(n,3))',scale={fcm.SAMPLE_W}:{fcm.SAMPLE_H}", "-fps_mode", "passthrough",
                           "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
     size = fcm.SAMPLE_W * fcm.SAMPLE_H * 3
     frames = [np.frombuffer(raw[i:i + size], np.uint8).reshape(fcm.SAMPLE_H, fcm.SAMPLE_W, 3) for i in range(0, len(raw) - size + 1, size)]
-    return [(start + i * STEP, [((x + w / 2) / fcm.SAMPLE_W, w / fcm.SAMPLE_W) for x, _, w, _ in boxes]) for i, boxes in enumerate(fcm._detect(frames, up=1))]
+    return [(start + i * STEP, faces) for i, faces in enumerate(fcm.faces(frames))]
 
 
 def follow_cuts(src: Path, plan: dict, words=(), shortest: float = 0.0) -> dict:
@@ -252,7 +271,7 @@ def follow_cuts(src: Path, plan: dict, words=(), shortest: float = 0.0) -> dict:
         for p, q in zip(edges, edges[1:]):
             piece = {**s, "from": p, "to": q}
             if s["layout"] in ("fill", "follow"):
-                pts = one_face(faces_wide_at(src, p, q - p), lambda t: expected_x(plan.get("focus"), t, s["x"]))
+                pts = glide(one_face(faces_wide_at(src, p, q - p), lambda t: expected_x(plan.get("focus"), t, s["x"])))
                 if pts:      # held to both ends of the piece, so the view never glides across a cut
                     focus += [{"t": p, "x": pts[0]["x"]}, *[f for f in pts if p < f["t"] < q - 0.05], {"t": round(q - 0.03, 2), "x": pts[-1]["x"]}]
                 else:
@@ -266,6 +285,6 @@ def follow_cuts(src: Path, plan: dict, words=(), shortest: float = 0.0) -> dict:
     new = {**plan, "segments": segs, "shots": out, "focus": focus, "layout": main_layout(out), "cuts": cuts}
     if isinstance(plan.get("keep"), (list, tuple)):
         new["keep"] = [segs[0][0], segs[-1][1]]
-    if out[0]["layout"] in ("fill", "follow") and out[0].get("captions") != "middle":
+    if out[0]["layout"] in ("fill", "follow") and out[0].get("captions") != "middle" and out[0]["to"] - out[0]["from"] >= 1:
         new["hook_at"] = 0.53       # the face is at the top of the picture: the hook goes on the chest
     return new

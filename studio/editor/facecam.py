@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -84,6 +85,26 @@ def _detect(frames: list[np.ndarray], up: int = 2) -> list[list[tuple[int, int, 
             if _skin_ratio(f, b) >= 0.2:
                 found.append(b)
         out.append(found)
+    return out
+
+
+FACE_MODEL = Path(__file__).resolve().parent.parent / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
+
+
+def faces(frames: list[np.ndarray]) -> list[list[tuple[float, float]]]:
+    """[(centre x, width), ...] per frame, as shares of the picture. YuNet (MIT, OpenCV's model zoo) also sees people
+    in caps and from the side; without its file, the old finder."""
+    import cv2
+    if not FACE_MODEL.exists() or not hasattr(cv2, "FaceDetectorYN"):
+        return [[((x + w / 2) / SAMPLE_W, w / SAMPLE_W) for x, _, w, _ in boxes] for boxes in _detect(frames, up=1)]
+    W, H = 640, 360
+    # read as bytes: OpenCV on Windows can't open paths with letters outside the system's code page
+    model = np.frombuffer(FACE_MODEL.read_bytes(), np.uint8)
+    finder = cv2.FaceDetectorYN.create("onnx", model, np.empty(0, np.uint8), (W, H), 0.7, 0.3, 50)
+    out = []
+    for f in frames:
+        hits = finder.detect(cv2.resize(f, (W, H), interpolation=cv2.INTER_AREA))[1]
+        out.append([(float(h[0] + h[2] / 2) / W, float(h[2]) / W) for h in (hits if hits is not None else [])])
     return out
 
 
