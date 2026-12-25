@@ -56,6 +56,9 @@ class Timeline:
         out = []
         for w in words:
             s = self.out(w.start)
+            if s is None:            # starts just before a kept part, but is mostly heard in it: keep the caption
+                part = next((a for a, b in self.segments if a - 0.4 <= w.start < a <= (w.start + w.end) / 2 <= b), None)
+                s = self.out(part) if part is not None else None
             if s is None:
                 continue
             e = self.out(w.end)

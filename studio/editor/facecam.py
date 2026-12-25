@@ -60,18 +60,18 @@ def _skin_ratio(frame: np.ndarray, box: tuple[int, int, int, int]) -> float:
     return float(skin.mean())
 
 
-def _detect(frames: list[np.ndarray]) -> list[list[tuple[int, int, int, int]]]:
+def _detect(frames: list[np.ndarray], up: int = 2) -> list[list[tuple[int, int, int, int]]]:
     """Faces per frame, in 960x540 sample coordinates.
 
     Webcam faces are small, so frames are upscaled 2x and contrast-boosted (CLAHE) before
     detection. Profile faces are searched both ways, since streamers often look at a
-    second monitor.
+    second monitor. `up`=1: no upscaling, about 5x faster, only finds faces from 4% of the width.
     """
     import cv2
     front = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     profile = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_profileface.xml")
     clahe = cv2.createCLAHE(2.0, (8, 8))
-    W2, H2 = SAMPLE_W * 2, SAMPLE_H * 2
+    W2, H2 = SAMPLE_W * up, SAMPLE_H * up
     out = []
     for f in frames:
         g = clahe.apply(cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (W2, H2)))
@@ -80,7 +80,7 @@ def _detect(frames: list[np.ndarray]) -> list[list[tuple[int, int, int, int]]]:
         boxes += [(W2 - x - w, y, w, h) for (x, y, w, h) in profile.detectMultiScale(cv2.flip(g, 1), 1.08, 5, minSize=(40, 40))]
         found = []
         for (x, y, w, h) in boxes:
-            b = (int(x / 2), int(y / 2), int(w / 2), int(h / 2))
+            b = (int(x / up), int(y / up), int(w / up), int(h / up))
             if _skin_ratio(f, b) >= 0.2:
                 found.append(b)
         out.append(found)

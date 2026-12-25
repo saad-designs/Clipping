@@ -455,7 +455,7 @@ class Worker:
                 return
             directed = not clip["lock_plan"] and str(plan.get("source", "")).startswith("gemini")
             if directed:
-                plan["focus"] = shots.track(src, plan) or plan.get("focus") or []
+                plan = self._frame(src, plan, camp, word_objs)
             self.status = f"#{cid}: rendering"
             out_dir = self.store.output_dir() / safe(camp["name"]) / "review"
             out = out_dir / f"{clip_stem(clip)}.mp4"
@@ -504,10 +504,21 @@ class Worker:
             return plan
         if new.get("skip") and not clip["notes"]:       # seen again, it can't be saved: say so on the clip, the user decides
             return {**plan, "skip": True, "skip_reason": new.get("skip_reason") or serious[0]["what"]}
-        new["focus"] = shots.track(src, new) or new.get("focus") or []
+        new = self._frame(src, new, camp, [transcribe.Word(*w) for w in self.store.clip(cid)["words"] or []])
         self.status = f"#{cid}: rendering the fixed edit"
         render(new)
         return {**new, "check": {**plan["check"], "fixed": True}}
+
+    def _frame(self, src: Path, plan: dict, camp: dict, words) -> dict:
+        """Put the followed person where they really are. An edited show also has its own cuts to respect."""
+        if camp.get("show"):
+            try:
+                self.status = "matching the edit to the video's own cuts"
+                return shots.follow_cuts(src, plan, words, float(camp.get("min_seconds") or 0))
+            except Exception as e:
+                log.warning("couldn't follow the video's cuts: %s", e)
+        plan["focus"] = shots.track(src, plan) or plan.get("focus") or []
+        return plan
 
     def _facecam(self, src: Path, camp: dict, channel: str) -> dict:
         """The campaign's per-channel setting wins: a drawn box, 'none', or automatic detection."""
