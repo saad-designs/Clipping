@@ -58,6 +58,11 @@ def _clean(text: str) -> str:
     return re.sub(r"\s{2,}", " ", text.replace("\\", "").replace("{", "(").replace("}", ")")).strip()
 
 
+# not worth a colour of their own inside a highlighted phrase ("poop in the woods")
+FILLER = set("a an the and or but so to of in on at for from with by as is are was were be am i you your he his she her it its "
+             "we us our they them their my me this that these those do does did have has had will not".split())
+
+
 def _norm(word: str) -> str:
     return re.sub(r"[^\w']", "", word.lower())
 
@@ -103,7 +108,8 @@ def build_ass(words: list[Word], clip_start: float, clip_end: float, style: dict
         caption_y = int(height * float(style.get("position", 0.70)))
     upper = p.get("upper", style.get("uppercase", True))
     y_at = caption_y if callable(caption_y) else (lambda t: caption_y)
-    emph = {_norm(e) for phrase in emphasis for e in phrase.split()}
+    emph = {_norm(e) for phrase in emphasis for e in phrase.split()
+            if len(phrase.split()) == 1 or _norm(e) not in FILLER}
     length = clip_end - clip_start
 
     words = [Word(w.start - clip_start, w.end - clip_start, w.text) for w in words

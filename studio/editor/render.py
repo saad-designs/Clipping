@@ -359,7 +359,8 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
         cta = plan.get("cta") if dur >= 8 else None        # the call to action closes the clip
         ass = captions.build_ass(timeline.words(words or []), 0.0, dur, style, preset=plan.get("caption_style"),
                                  emphasis=plan.get("emphasis_words", []), hook=plan.get("hook"),
-                                 caption_y=caption_y, hook_y=spots[0]["hook_y"],
+                                 caption_y=caption_y,
+                                 hook_y=int(H * float(plan["hook_at"])) if plan.get("hook_at") else spots[0]["hook_y"],
                                  font=campaign.get("font_name"), notes=notes, cta=cta)
         (tmp / "captions.ass").write_text(ass, encoding="utf-8")
         fonts = tmp / "fonts"

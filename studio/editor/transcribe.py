@@ -79,12 +79,13 @@ def load_audio(path) -> "np.ndarray":
     return np.frombuffer(raw, dtype=np.float32)
 
 
-TURBO = "large-v3-turbo"      # 1.6 GB; much better with names and with languages other than English
+TURBO = "large-v3-turbo"      # 1.6 GB; much better with names, shouting and languages other than English
 
 
 def best_model(name: str, language: str | None) -> str:
-    """The small model is fine for English. For other languages take the big one, once it's on this PC."""
-    if not language or language == "en" or name != "small":
+    """The big model once it's on this PC, for every language. The small one missed whole lines of talk on a
+    football field (clips #165 and #166). A model picked by hand in Settings is left alone."""
+    if name != "small":
         return name
     try:
         from huggingface_hub import try_to_load_from_cache

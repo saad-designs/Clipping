@@ -311,7 +311,10 @@ The second clipping platform is **ClipFlip** (clipflip.io; creator pages under /
 - Campaign field `show`: only videos of a YouTube channel with that name in the title or at the top of the description (`sweep.of_show`). No webcam search; scout and director get `gemini_director.SHOW`. Channel `whistlesports`.
 - Campaign file `music_path` (Files -> Background music): looped 15 dB under the voice, ducked while someone talks, faded out (`render.MUSIC_UNDER`). Without a file there is no music, and this campaign requires it. Pixabay's licence allows it without credit; FreePD closed.
 - "Add a video" with a YouTube link goes through the Gemini scout when Gemini is on.
-- Pays $75 per 1M views. The post text says the full video is in the bio, so the bio must link https://www.youtube.com/watch?v=CjuZsPcXJHw. No accounts picked yet (the user's call).
+- Pays $75 per 1M views. The post text says the full video is in the bio, so the bio must link https://www.youtube.com/watch?v=CjuZsPcXJHw. loose.cut is picked on all three; clips post after Approve.
+- Captions (Dec 25): the small speech model missed whole lines of shouted talk, so `best_model` now takes turbo for English too when it's on the PC. YouTube's own captions (`yt-dlp --write-auto-subs`) are a good second opinion for this show; ask for one language at a time or it answers 429.
+- The director's shot changes were up to 2 seconds off the show's real cuts, which put Olsen out of frame. #164-#173 were corrected by hand (scene cuts from ffmpeg); not automatic yet. Plan field `hook_at` moves the hook off a face.
+- `sweep.ended`: a stream counts as new if it ENDED after the last check, so one that was still live isn't skipped.
 
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
