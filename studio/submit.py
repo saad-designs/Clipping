@@ -81,6 +81,7 @@ class Submitter:
                     continue
                 if r["submit_tries"] >= MAX_TRIES:
                     self.poster.update(r["id"], submit_state="failed")
+                    self.poster.tell(r, "The add-on couldn't hand it in")
                     continue
                 self.poster.update(r["id"], submit_tries=r["submit_tries"] + 1)
                 self._open({"pid": r["id"], "url": r["url"], "page": page, "test": False}, now)
@@ -160,5 +161,7 @@ class Submitter:
             self.poster.update(j["pid"], submit_note=note)
         elif state == "unsure":
             self.poster.update(j["pid"], submit_state="unsure", submit_note=f"Submit was pressed but the answer is unclear. Look under Submissions on Content Rewards. {note}".strip())
+            self.poster.tell(self.poster.row(j["pid"]), "Submit was pressed, but check that it arrived")
         else:
             self.poster.update(j["pid"], submit_state="failed", submit_note=note)
+            self.poster.tell(self.poster.row(j["pid"]), "The add-on couldn't hand it in")

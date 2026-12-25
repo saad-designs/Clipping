@@ -1321,8 +1321,9 @@ let lastLinks = null;
 // something typed or pasted in "Accounts and pace" that isn't saved yet: redrawing the page would wipe it
 const postUnsaved = () => [...($("#postform")?.elements || [])].some((x) => x.tagName === "INPUT" ? x.value !== x.defaultValue
   : x.tagName === "SELECT" && [...x.options].some((o) => o.selected !== o.defaultSelected));
+const onThisPC = ["localhost", "127.0.0.1"].includes(location.hostname);      // there Loose Cut sends a Windows notification itself
 function notifyLinks(n) {        // a clip went live: its link has to be handed in to the campaign
-  if (lastLinks !== null && n > lastLinks && window.Notification?.permission === "granted")
+  if (!onThisPC && lastLinks !== null && n > lastLinks && window.Notification?.permission === "granted")
     new Notification("A clip is live", { body: "Hand in its link to the campaign: open Posting in Loose Cut." });
   lastLinks = n;
 }
@@ -1341,15 +1342,15 @@ async function renderPosting(out) {
       <div class="head-actions">${p.on ? `<button id="post-off" class="bad">${icon("x", "sm")}Stop and cancel scheduled posts</button>` : `<button id="post-on" class="primary" ${ready ? "" : "disabled title=\"Connect accounts and pick them for a campaign first\""}>${icon("play", "sm")}Turn on automatic posting</button>`}</div></div>
     ${(p.resting || []).map((x) => `<div class="note" style="margin-bottom:10px"><b>${esc(x.name)} on ${esc({ instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" }[x.platform] || x.platform)} is at its daily limit until ${clock(x.until)}</b><br>Its clips wait in line, and the other accounts get the slots.</div>`).join("")}
  ${p.paused.map((x) => `<div class="note warn" style="margin-bottom:10px"><b>${x.service === "buffer" ? "Buffer" : "Zernio"} is on hold until ${clock(x.until)}</b><br>${esc(x.why)}. It goes on by itself.</div>`).join("")}
-    <div class="card"><div class="card-head"><h2>Campaigns</h2></div><div class="list">${p.campaigns.map((c) => `<div class="li"><div class="grow"><div class="t">${esc(c.name)}</div>
+    <div class="card"><div class="card-head"><h2>Campaigns</h2>${onThisPC ? `<button class="sm" id="notify-test">Test notification</button>` : ""}</div><div class="list">${p.campaigns.map((c) => `<div class="li"><div class="grow"><div class="t">${esc(c.name)}</div>
       <div class="s" style="white-space:normal">${c.platforms.length ? c.platforms.map((k) => c.accounts[k] ? `${PLAT[k][0]}: ${esc(c.accounts[k])}` : `<b style="color:var(--warn)">${PLAT[k][0]}: no account picked, stays by hand</b>`).join(" · ") : "No platforms set"}</div></div>
       <button class="sm" data-setcamp="${esc(c.slug)}">Set up</button></div>`).join("") || "No active campaigns."}</div></div>
     ${links.length ? card("Hand in these links", links.length, "These clips are live. Paste each link into the campaign's page, then press Handed in.", `<div class="list">${links.map((x) => row(x, `<div class="head-actions">
         ${x.url ? `<button class="sm" data-plink="${esc(x.url)}">${icon("copy", "sm")}Copy link</button><a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">View</a>` : `<span class="chip">Link not known yet</span>`}
-        ${/^https?:/.test(x.submit_url) ? `<a class="btn sm" href="${esc(x.submit_url)}" target="_blank" rel="noopener noreferrer">Campaign page</a>` : ""}
+        ${/^https?:/.test(x.submit_url) ? (x.url && !x.auto_submit ? `<button class="sm primary" data-phand="${esc(x.submit_url)}" data-link="${esc(x.url)}">${icon("copy", "sm")}Copy and open campaign</button>` : `<a class="btn sm" href="${esc(x.submit_url)}" target="_blank" rel="noopener noreferrer">Campaign page</a>`) : ""}
         ${x.submit_state === "failed" && x.auto_submit && x.submit_by > now ? `<button class="sm" data-pact="submit_again">${icon("refresh", "sm")}Try again</button>` : ""}
         <button class="sm good" data-pact="submitted">${icon("check", "sm")}Handed in</button></div>`, ` · live ${ago(x.posted_at)}${late(x)}${x.submit_note ? `<br><span style="color:var(--${x.submit_state ? "bad" : "warn"})">${esc(x.submit_note)}</span>` : x.auto_submit && !x.submit_state ? "<br>Loose Cut hands this one in" : ""}`)).join("")}</div>
-        ${window.Notification?.permission === "default" ? `<button class="sm" id="post-notify" style="margin-top:12px">Notify me on this PC when a clip goes live</button>` : ""}`) : ""}
+        ${!onThisPC && window.Notification?.permission === "default" ? `<button class="sm" id="post-notify" style="margin-top:12px">Notify me here when a clip goes live</button>` : ""}`) : ""}
     ${failed.length ? card("Didn't go out", failed.length, "", `<div class="list">${failed.map((x) => row(x, `<button class="sm" data-pact="retry">${icon("refresh", "sm")}Try again</button>`, `<br><span style="color:var(--bad)">${esc(x.error)}</span>`)).join("")}</div>`) : ""}
     ${next.length ? card("Scheduled", next.length, "Changing, rejecting or marking one of these posted cancels its scheduled post.", `<div class="list">${next.map((x) => row(x, `<span class="chip info">${x.status === "sending" ? "Being handed over" : dayTime(x.due)}</span>`, x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>`) : ""}
     ${wait.length ? card("In line", wait.length, p.on ? "" : "These go out once posting is on: oldest first, taking turns between accounts.", `<div class="list">${wait.slice(0, 30).map((x) => row(x, "", x.error ? ` · ${esc(x.error)}` : "")).join("")}</div>${wait.length > 30 ? `<p style="margin:10px 0 0;color:var(--muted)">and ${wait.length - 30} more</p>` : ""}`) : ""}
@@ -1395,6 +1396,8 @@ async function postingClick(b) {
   if (b.id === "post-accounts") { b.disabled = true; const r = await act(() => api("/api/posting/accounts", { method: "POST" }));
     if (r) toast(r.errors.length ? r.errors.join(" · ") : `${r.accounts.length} account${r.accounts.length === 1 ? "" : "s"} connected`, { error: r.errors.length > 0 }); return render(); }
   if (b.id === "post-notify") { await Notification.requestPermission(); return render(); }
+  if (b.id === "notify-test") { b.disabled = true; await act(() => api("/api/posting/notify_test", { method: "POST" }), "Sent. Nothing on screen? Turn off Do not disturb in Windows."); b.disabled = false; return; }
+  if (b.dataset.phand) { await copy(b.dataset.link, "Link copied: paste it on the campaign's page"); window.open(b.dataset.phand, "_blank", "noopener"); return; }
   if (b.dataset.plink) return copy(b.dataset.plink, "Copied");
   if (b.dataset.subtest) { await act(() => api("/api/submitter/test", { method: "POST", body: { slug: b.dataset.subtest } })); return render(); }
   if (b.dataset.setcamp) { editing = b.dataset.setcamp; location.hash = "#campaigns"; return; }

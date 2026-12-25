@@ -30,6 +30,7 @@ SOON = 15 * 60                  # ... but only this long when links have a hand-
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
 DAILY = re.compile(r"daily[\w ]* (limit|cap)|posting limit|upload ?limit|exceeded the number of videos", re.I)      # "this post would go over this channel's daily posting limit"
+HAND_CHECK = 100                # ... the first time, when the user is waiting for the link
 CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
 
 
@@ -61,6 +62,11 @@ def submit_minutes(camp: dict) -> int:
     return int(camp.get("submit_minutes") or 0) or (30 if on_cr else 0)
 
 
+def by_hand(camp: dict) -> bool:
+    """The user hands this campaign's links in: tell them the moment there is one."""
+    return bool(camp.get("url") or camp.get("submit_url")) and not (camp.get("auto_submit") and submit.page_of(camp))
+
+
 def hours_ok(camp: dict, ts: float) -> bool:
     """Inside the campaign's posting hours (this PC's clock)? [22, 4] runs past midnight."""
     h = camp.get("post_hours")
@@ -75,6 +81,7 @@ class Poster:
         self.store, self.worker = store, worker
         self.lock = threading.RLock()          # one change to the posts table's plans at a time
         self.submitter = submit.Submitter(store, self)
+        self.notifier = None                   # notify.send while the app runs; tests stay quiet
         self.status = ""
         self.pause: dict[str, tuple[float, str]] = {}       # service -> (until, why)
         self._stop, self._wake = threading.Event(), threading.Event()
@@ -103,6 +110,20 @@ class Poster:
             self.status = ""
             self._wake.wait(timeout=60)
             self._wake.clear()
+
+    def tell(self, r: dict, problem: str = "") -> None:
+        """A notification on this PC: this clip's link needs the user."""
+        if not self.notifier:
+            return
+        camp, clip = self.store.campaign(r["campaign"]) or {}, self.store.clip(r["clip_id"]) or {}
+        hook = ((clip.get("plan") or {}).get("hook") or {}).get("text") or f"Clip #{r['clip_id']}"
+        mins = submit_minutes(camp)
+        left = int((r["posted_at"] + mins * 60 - time.time()) / 60) if mins and r["posted_at"] else None
+        if left is not None and left < 1:       # too late to do anything about it
+            return
+        where = {"youtube": "YouTube"}.get(r["platform"], postcopy.PLATFORMS[r["platform"]])
+        body = f"{r['campaign']}: {hook}\n" + (problem or "Copy its link and hand it in") + (f". {left} min left" if left else "")
+        self.notifier(f"Hand in a link: {where}" if problem else f"Live on {where}: hand in the link", body)
 
     # ---- rows -------------------------------------------------------------------
     def rows(self, where: str = "1", args: tuple = ()) -> list[dict]:
@@ -269,7 +290,8 @@ class Poster:
             if DAILY.search(str(e)):
                 return self._daily_limit(r, str(e), time.time())
             return self.update(r["id"], status="failed", error=str(e))
-        self.update(r["id"], status="sent", service_id=sid, tries=0, checks=0, error=None, retry_at=r["due"] + CHECKS[0])
+        self.update(r["id"], status="sent", service_id=sid, tries=0, checks=0, error=None,
+                    retry_at=r["due"] + (HAND_CHECK if by_hand(self.store.campaign(r["campaign"]) or {}) else CHECKS[0]))
 
     def _paused(self, svc, e: Busy) -> None:
         self.pause[svc.name] = (time.time() + e.after, str(e))
@@ -291,7 +313,8 @@ class Poster:
     # ---- is it live? ------------------------------------------------------------------
     def check(self, now: float, svcs: dict) -> None:
         accounts = {a["id"]: a for a in self.accounts()}
-        limited = {c["name"] for c in self.store.campaigns() if submit_minutes(c)}
+        hand = {c["name"] for c in self.store.campaigns() if by_hand(c)}
+        limited = hand | {c["name"] for c in self.store.campaigns() if submit_minutes(c)}
         for name, svc in svcs.items():
             if self.pause.get(name, (0, ""))[0] > now:
                 continue
@@ -328,6 +351,8 @@ class Poster:
                 elif g["state"] == "posted":
                     self.update(r["id"], status="posted", url=g.get("url") or None, error=None, checks=r["checks"] + 1,
                                 posted_at=r["posted_at"] or g.get("at") or now, retry_at=now + wait)
+                    if g.get("url") and not r["url"] and not r["submitted_at"] and r["campaign"] in hand:
+                        self.tell(self.row(r["id"]))
                 elif r["status"] == "sent" and g["state"] == "failed" and DAILY.search(g.get("error") or ""):
                     self._daily_limit(r, g["error"], now)
                 elif r["status"] == "sent":

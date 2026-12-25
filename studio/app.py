@@ -139,7 +139,7 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
 
     app = FastAPI(title="Loose Cut", docs_url=None, redoc_url=None, lifespan=lifespan)
     auth = Auth(store)
-    app.state.store, app.state.worker, app.state.auth = store, worker, auth
+    app.state.store, app.state.worker, app.state.auth, app.state.poster = store, worker, auth, poster
 
     cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type",
             "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS", "Access-Control-Max-Age": "600"}
@@ -743,6 +743,14 @@ def create_app(store: Store, worker: Worker | None = None, start_worker: bool = 
         poster.wake()
         return {"ok": True}
 
+    @app.post("/api/posting/notify_test")
+    def notify_test():
+        from studio import notify
+        problem = notify.send("Loose Cut can reach you", "You get one of these when a clip is live and its link needs you")
+        if problem:
+            raise HTTPException(502, f"The notification didn't show: {problem}")
+        return {"ok": True}
+
     @app.post("/api/posting/off")
     def posting_off():
         """Stop, and take back everything already scheduled on Buffer and Zernio."""
@@ -880,6 +888,8 @@ def main(root: str = "studio_data", port: int = 8790, open_browser: bool = True)
         print("  This PC won't go to sleep while Studio is open (the screen can still turn off).")
     url = f"http://localhost:{port}"
     app = create_app(store, local=local)
+    from studio import notify
+    app.state.poster.notifier = notify.send
     # this PC's browser signs in through a one-time link (the token sits after '#', so it never
     # reaches a server log); everyone else needs the dashboard password
     link = f"{url}/#login={app.state.auth.new_token('this PC')}"
