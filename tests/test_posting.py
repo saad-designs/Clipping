@@ -314,6 +314,20 @@ class NeverTwiceTests(Base):
             now = (r["retry_at"] or now) + 1
         self.assertEqual(seen, ["waiting", "waiting", "failed"])
 
+    def test_tiktok_asking_for_a_day_off_loses_no_clips(self):
+        self.camp()
+        first, second, now = self.clip(), self.clip(), time.time()
+        self.p.tick(now)
+        r = self.p.rows("status='sent'")[0]
+        self.buffer.answers = {r["service_id"]: {"state": "failed", "error": "TikTok has detected a large number of posts published through the API for this channel. Wait 24 hours before trying to publish again."}}
+        self.p.check(r["retry_at"] + 1, posting.services(self.store.settings()))
+        self.assertEqual(self.p.row(r["id"])["status"], "waiting")
+        self.assertAlmostEqual(self.store.settings()["account_pause"][r["account"]] - r["retry_at"], posting.DAY, delta=5)
+        mine = lambda: {x["id"] for x in self.p.rows("status IN ('sending','sent')") if x["account"] == r["account"]}
+        before = mine()                # handed over before TikTok said no
+        self.p.tick(r["retry_at"] + 3600)
+        self.assertEqual(mine() - before, set())
+
     def test_a_full_account_rests_only_until_its_oldest_post_makes_room(self):
         self.camp()
         now = time.time()

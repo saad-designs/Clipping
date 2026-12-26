@@ -30,6 +30,7 @@ SOON = 15 * 60                  # ... but only this long when links have a hand-
 DAY = 86400 + 600               # a post counts for 24 h from when it was really live; a bit more, so the next isn't refused
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
+BLOCKED = re.compile(r"wait 24 hours|large number of posts", re.I)      # TikTok: "detected a large number of posts published through the API for this channel. Wait 24 hours"
 HICCUP = re.compile(r"delays while processing|please retry the post", re.I)      # Buffer: "The media for this post hit some delays while processing. Please retry the post"
 DAILY = re.compile(r"daily[\w ]* (limit|cap)|posting limit|upload ?limit|exceeded the number of videos", re.I)      # "this post would go over this channel's daily posting limit"
 HAND_CHECK = 100                # ... the first time, when the user is waiting for the link
@@ -289,7 +290,7 @@ class Poster:
                 return self.update(r["id"], error=str(e), retry_at=time.time() + e.after)
             return self.update(r["id"], status="waiting", due=None, error=str(e), retry_at=time.time() + e.after)
         except PostError as e:
-            if DAILY.search(str(e)):
+            if DAILY.search(str(e)) or BLOCKED.search(str(e)):
                 return self._daily_limit(r, str(e), time.time())
             return self.update(r["id"], status="failed", error=str(e))
         self.update(r["id"], status="sent", service_id=sid, checks=0, error=None,      # tries stay: a hiccup is retried twice, not forever
@@ -309,6 +310,8 @@ class Poster:
         clips don't use up everybody's slots only to be refused."""
         live = [p["posted_at"] for p in self.rows("account=? AND status='posted' AND posted_at>?", (r["account"], now - 86400))]
         until = max(min(live) + DAY, now + 1800) if live else now + 3 * 3600       # the oldest one makes room first
+        if BLOCKED.search(why):
+            until = now + DAY               # TikTok itself asks for a whole day
         self.store.save_settings({"account_pause": {**(self.store.settings().get("account_pause") or {}), r["account"]: until}})
         self.update(r["id"], status="waiting", due=None, service_id=None, request=None, tries=0, checks=0, retry_at=None, error=why)
         log.info("%s is at its daily limit until %s", r["account"], time.strftime("%d %H:%M", time.localtime(until)))
@@ -356,7 +359,7 @@ class Poster:
                                 posted_at=r["posted_at"] or g.get("at") or now, retry_at=now + wait)
                     if g.get("url") and not r["url"] and not r["submitted_at"] and r["campaign"] in hand:
                         self.tell(self.row(r["id"]))
-                elif r["status"] == "sent" and g["state"] == "failed" and DAILY.search(g.get("error") or ""):
+                elif r["status"] == "sent" and g["state"] == "failed" and (DAILY.search(g.get("error") or "") or BLOCKED.search(g.get("error") or "")):
                     self._daily_limit(r, g["error"], now)
                 elif r["status"] == "sent" and g["state"] == "failed" and r["tries"] < 2 and HICCUP.search(g.get("error") or ""):
                     self.update(r["id"], status="waiting", due=None, service_id=None, request=None, tries=r["tries"] + 1, checks=0,
