@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Loose Cut link submitter",
-  "version": "1.1",
-  "description": "Hands in the links of clips Loose Cut posted to your Content Rewards campaigns.",
+  "version": "1.2",
+  "description": "Hands in the links of clips Loose Cut posted to your Content Rewards and Clipster campaigns.",
   "host_permissions": ["http://localhost:8790/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["https://contentrewards.com/*", "https://www.contentrewards.com/*"], "js": ["submit.js"], "run_at": "document_idle" },
+    { "matches": ["https://www.clipster.com/*", "https://clipster.com/*"], "js": ["clipster.js"], "run_at": "document_idle" },
     { "matches": ["http://localhost:8790/*"], "js": ["hello.js"], "run_at": "document_start" }
   ]
 }

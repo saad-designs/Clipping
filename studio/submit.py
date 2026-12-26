@@ -1,12 +1,13 @@
-"""Hands in the links of clips that went live to their Content Rewards campaign.
+"""Hands in the links of clips that went live to their campaign on Content Rewards or Clipster.
 
-Content Rewards has no way in for programs, so this uses the user's own Chrome, where they're
+They have no way in for programs, so this uses the user's own Chrome, where they're
 signed in: Loose Cut opens the campaign's page with a one-time job number, the add-on in
 studio/chrome_extension fills in the link, submits and reports back, and the tab closes.
 Only for campaigns where the user turned it on (`auto_submit`), and only while the link still counts.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -16,22 +17,45 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+from pathlib import Path
 
 log = logging.getLogger("submit")
 
 PAGE = re.compile(r"^https://(?:www\.)?contentrewards\.com/c/campaigns/([0-9a-f-]{36})(?=$|[/?#])", re.I)
+CLIPSTER = re.compile(r"^https://(?:www\.)?clipster\.com/discover/?\?(?:[^#]*&)?openedCampaignId=([0-9a-f-]{36})(?=$|[&#])", re.I)
+LIMITS = {"Content Rewards": 30, "Clipster": 24 * 60}      # minutes after posting that a link still counts
+TRACKING = re.compile(r"^(utm_\w+|igsh|igshid|stkn|_r|_t|si|feature)$", re.I)
 ANSWER = 180            # the add-on has this long to report back
 MAX_TRIES = 2
 SAFETY = 60             # don't start this close to the end of the time limit
 
 
 def page_of(camp: dict) -> tuple[str, str] | None:
-    """(address, id) of the campaign's own page on Content Rewards."""
+    """(address, id) of the campaign's own page on Content Rewards or Clipster."""
     for u in (camp.get("submit_url"), camp.get("url")):
         m = PAGE.match((u or "").strip())
         if m:
             return f"https://contentrewards.com/c/campaigns/{m[1].lower()}", m[1].lower()
+        m = CLIPSTER.match((u or "").strip())
+        if m:
+            return f"https://www.clipster.com/discover?type=clipping&openedCampaignId={m[1].lower()}", m[1].lower()
     return None
+
+
+def site_of(camp: dict) -> str:
+    return "Clipster" if "clipster.com" in (page_of(camp) or [""])[0] else "Content Rewards"
+
+
+def bare(url: str) -> str:
+    """The post's link without tracking extras, which Clipster refuses."""
+    p = urllib.parse.urlsplit(url)
+    keep = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True) if not TRACKING.match(k)]
+    return urllib.parse.urlunsplit(p._replace(query=urllib.parse.urlencode(keep), fragment=""))
+
+
+def addon_version() -> str:
+    return json.loads((Path(__file__).parent / "chrome_extension" / "manifest.json").read_text(encoding="utf-8"))["version"]
 
 
 def chrome_path() -> str | None:
@@ -84,20 +108,20 @@ class Submitter:
                     self.poster.tell(r, "The add-on couldn't hand it in")
                     continue
                 self.poster.update(r["id"], submit_tries=r["submit_tries"] + 1)
-                self._open({"pid": r["id"], "url": r["url"], "page": page, "test": False}, now)
+                self._open({"pid": r["id"], "url": bare(r["url"]), "page": page, "site": site_of(camp), "test": False}, now)
                 return
 
     def start_test(self, camp: dict) -> None:
         """The whole route without submitting: open the page, fill in a made-up link, cancel."""
         page = page_of(camp)
         if not page:
-            raise ValueError("Add the campaign's Content Rewards page first (it starts with https://contentrewards.com/c/campaigns/).")
+            raise ValueError("Add the campaign's page on Content Rewards or Clipster first.")
         with self.lock:
             self._expire(time.time())
             if self.job:
                 raise ValueError("A link is being handed in right now. Try again in a minute.")
             self.test = {"state": "running", "campaign": camp["name"], "note": "", "at": time.time()}
-            self._open({"pid": None, "url": "https://www.instagram.com/reel/loosecut-test/", "page": page, "test": True}, time.time())
+            self._open({"pid": None, "url": "https://www.instagram.com/reel/loosecut-test/", "page": page, "site": site_of(camp), "test": True}, time.time())
 
     def _open(self, job: dict, now: float) -> None:
         self.job = {**job, "token": secrets.token_urlsafe(24), "until": now + ANSWER, "stage": "opened"}
@@ -112,7 +136,7 @@ class Submitter:
             if j["stage"] == "pressing":
                 self._end("unsure", "No answer after pressing Submit")
             elif j["stage"] == "opened":
-                self._end("retry", "The add-on didn't answer. Is it installed in Chrome, and are you signed in to Content Rewards?")
+                self._end("retry", f"The add-on didn't answer. Is it installed and up to date in Chrome, and are you signed in to {j['site']}?")
             else:
                 self._end("retry", "The add-on stopped halfway")
 
@@ -160,7 +184,7 @@ class Submitter:
         elif state == "retry":          # nothing was pressed: the next round tries once more
             self.poster.update(j["pid"], submit_note=note)
         elif state == "unsure":
-            self.poster.update(j["pid"], submit_state="unsure", submit_note=f"Submit was pressed but the answer is unclear. Look under Submissions on Content Rewards. {note}".strip())
+            self.poster.update(j["pid"], submit_state="unsure", submit_note=f"Submit was pressed but the answer is unclear. Look under your submissions on {j['site']}. {note}".strip())
             self.poster.tell(self.poster.row(j["pid"]), "Submit was pressed, but check that it arrived")
         else:
             self.poster.update(j["pid"], submit_state="failed", submit_note=note)

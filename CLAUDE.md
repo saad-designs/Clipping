@@ -323,11 +323,14 @@ Content Rewards, $1 per 1,000 views, minimum payout $10, maximum $20 per clip, I
 - Campaign logo 50% wide, top left, full opacity (has to be visible all the time). `hook_at` 0.186 keeps the hook off it. No account picked, no page link, `auto_submit` off.
 
 ## 9m. Stranger Than Heaven, Germany (Dec 26)
-SEGA game campaign on Content Rewards (TikTok, Instagram, YouTube): $2.50 per 1,000 views, a post is paid once past 2,000 views, on-screen text in German only, game logo below the clip, caption starts with "Pre-Order Now!" and has #StrangerThanHeaven and #werbung. The game comes out in mid-January 2027.
+SEGA game campaign on **Clipster** (clipster.com, not Content Rewards; loose.cut is linked there on all three) (TikTok, Instagram, YouTube): $2.50 per 1,000 views, a post is paid once past 2,000 views, on-screen text in German only, game logo below the clip, caption starts with "Pre-Order Now!" and has #StrangerThanHeaven and #werbung. The game comes out in mid-January 2027.
 - Footage is on Frame.io (4.16 GB). Only the needed seconds were streamed in 1080p, into `studio_data/footage/stranger`; composed videos: `studio_data/uploads/stranger`. The picture is cropped so the game's English subtitles and most of its on-screen text are gone.
 - Clips #190-#197 have a locked hand-made plan: a normal Re-edit would hand the composed video to Gemini.
 - Left out: the arm wrestling (played for money), the trailer after 0:39 (later eras aren't allowed), a racist insult at about 6:21 in the prologue. Never compare the game to Yakuza.
-- No account picked, no page link, `auto_submit` off (the user's call).
+- `auto_submit` is on (the user asked for it on Dec 26). No account is picked yet: the campaign wants 10 followers per account, and the user starts posting once loose.cut has them.
+- **Clipster's rules:** links within 24 hours of posting, and only views AFTER handing in count; 0.2% engagement; posts stay up 30 days after the campaign ends; no engagement groups, shoutouts or ads. Its terms don't mention tools for handing in your own links.
+- **Add-on 1.2:** `studio/chrome_extension/clipster.js` (Submit Content -> Paste links -> agree -> Check posts). What Clipster shows after "Check posts" hasn't been seen yet: the script presses a new Submit/Confirm button if one appears, and an answer it doesn't know is reported as "unsure" with the tab left open. After the first real hand-in, check it and correct the wording. `submit.page_of`/`site_of`/`LIMITS` know both sites; `submit.bare` strips tracking from links.
+- German text has no native reviewer; it was gone over twice. Captions don't shrink one very long word (German compounds): avoid them.
 - For every new campaign, say first whether it has betting or anything haram, before setting it up.
 - `posting.HICCUP`: a post that failed because Buffer had trouble processing the video is tried again by itself, at most twice.
 

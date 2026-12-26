@@ -38,7 +38,7 @@ CAMPAIGN_DEFAULTS = {
     "accounts": {},                      # which account per platform: {"instagram": "buffer:<id>"}. Only the user picks these
     "post_hours": None,                  # only post between these hours: [9, 23]; None = any time
     "submit_minutes": 0,                 # links must be handed in within N minutes of posting; 0 = no limit
-    "submit_url": "",                    # the campaign's page on contentrewards.com, if `url` is another site
+    "submit_url": "",                    # the campaign's page on contentrewards.com or clipster.com, if `url` is another site
     "auto_submit": False,                # hand in links there through the Chrome add-on (studio/submit.py); only the user turns it on
     "paid_label": True,                  # TikTok's "Paid partnership" label
     "pronoun": "they",                   # streamer's pronoun in hooks: she | he | they

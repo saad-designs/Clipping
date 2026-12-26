@@ -60,9 +60,10 @@ def guess_platforms(camp: dict) -> list[str]:
 
 
 def submit_minutes(camp: dict) -> int:
-    """How soon after posting the link must be handed in; 0 = no limit. Content Rewards: always 30."""
-    on_cr = submit.page_of(camp) or re.search(r"(^|[/.])contentrewards\.com", camp.get("url") or "")
-    return int(camp.get("submit_minutes") or 0) or (30 if on_cr else 0)
+    """How soon after posting the link must be handed in; 0 = no limit. Content Rewards: 30, Clipster: 24 hours."""
+    page = submit.page_of(camp)
+    on_cr = page or re.search(r"(^|[/.])contentrewards\.com", camp.get("url") or "")
+    return int(camp.get("submit_minutes") or 0) or (submit.LIMITS[submit.site_of(camp)] if on_cr else 0)
 
 
 def by_hand(camp: dict) -> bool:
@@ -474,7 +475,7 @@ class Poster:
         return {"on": bool(s.get("posting_on")), "every": s.get("post_every_minutes"), "per_day": s.get("post_per_account_day"),
                 "keys": {n: bool(s.get(f"{n}_api_key")) for n in ("buffer", "zernio")}, "accounts": list(accounts.values()),
                 "accounts_at": s.get("posting_accounts_at"), "posts": out, "campaigns": setup, "status": self.status,
-                "submit_test": self.submitter.test, "addon_dir": str(Path(submit.__file__).parent / "chrome_extension"),
+                "submit_test": self.submitter.test, "addon_dir": str(Path(submit.__file__).parent / "chrome_extension"), "addon_version": submit.addon_version(),
                 "resting": [{"name": accounts[k]["name"], "platform": accounts[k]["platform"], "until": t}
                             for k, t in (s.get("account_pause") or {}).items() if t > now and k in accounts],
                 "paused": [{"service": k, "until": t, "why": w} for k, (t, w) in self.pause.items() if t > now]}

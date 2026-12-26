@@ -39,6 +39,16 @@ class SubmitTests(Base):
             self.assertIsNone(submit.page_of({"url": bad}))
         self.assertEqual(posting.submit_minutes({"url": "https://reachclipping.com/x", "submit_url": PAGE}), 30)
 
+    def test_clipster_page_limit_and_clean_link(self):
+        c = {"url": f"https://www.clipster.com/discover?type=clipping&openedCampaignId={CID}"}
+        self.assertEqual((submit.page_of(c), submit.site_of(c), posting.submit_minutes(c)), ((c["url"], CID), "Clipster", 1440))
+        for bad in ("https://clipster.com.evil.com/discover?openedCampaignId=" + CID, "https://www.clipster.com/discover"):
+            self.assertIsNone(submit.page_of({"url": bad}))
+        self.live(ago=3600 * 5, url="https://www.instagram.com/reel/abc/?igsh=x&utm_source=y", submit_url=c["url"])
+        self.s.tick()
+        self.assertEqual(self.s.fetch(self.token())["url"], "https://www.instagram.com/reel/abc/")
+        self.assertEqual(submit.bare("https://www.youtube.com/watch?v=abc&si=z"), "https://www.youtube.com/watch?v=abc")
+
     def test_the_whole_way(self):
         pid = self.live()
         self.s.tick()
@@ -127,6 +137,16 @@ FORM2 = """<main><button onclick="document.querySelector('#d').hidden=false">Sub
 <label><input type=checkbox id=t style="width:1px;height:1px">I've read the requirements and accept that non-compliant clips may be auto-rejected.</label>
 <button id=g>Submit clip</button></div><p id=m></p></div></main>
 <script>g.onclick=()=>{if(!t.checked)return;window.sent=(window.sent||[]).concat(d.querySelector('input').value);const a='%s';m.textContent=a;if(!/^Too/.test(a))document.querySelector('#in').remove()}</script>"""
+CLIP = f"https://www.clipster.com/discover?type=clipping&openedCampaignId={CID}"
+# Clipster: the same button text opens the form and stays on screen; the check comes before the real submit
+FORM3 = """<main><div role=dialog id=d><div id=f hidden><button aria-label="Close submission form" onclick="f.hidden=true">x</button>
+<button role=radio onclick="b.innerHTML=''">Recent posts</button><button role=radio onclick="b.innerHTML='<textarea name=content_url></textarea>'">Paste links</button>
+<div id=b></div>%s<label>I agree to the campaign terms</label><button role=checkbox aria-checked=false id=t>_</button><button id=g disabled>Check posts</button><p id=m></p></div>
+<h2>Rules</h2><p>Not already submitted. Too old posts are rejected</p><button id=o onclick="f.hidden=false">Submit Content</button></div></main>
+<script>const $=(x)=>document.querySelector(x);t.onclick=()=>{t.setAttribute('aria-checked','true');g.disabled=!$('textarea').value};
+g.onclick=()=>{const a='%s',v=$('textarea').value;window.checked=(window.checked||[]).concat(v);if(a.startsWith('!')){m.textContent=a.slice(1);return}
+if(a==='?'){m.textContent='Something nobody has seen';return}
+m.innerHTML='<button>'+(a==='same'?'Submit Content':'Submit 1 post')+'</button>';m.firstChild.onclick=()=>{window.sent=(window.sent||[]).concat(v);m.textContent=a==='same'?'Post submitted':a}}</script>"""
 STUB = "window.log=[];window.chrome={runtime:{sendMessage:async m=>{log.push(m);return m.type==='job'?%s:{ok:true}}}};"
 
 
@@ -153,13 +173,13 @@ class AddonTests(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def run_addon(self, extra="", answer="Clip submitted", test=False, form=FORM, frag="#loosecut=" + "a" * 32):
+    def run_addon(self, extra="", answer="Clip submitted", test=False, form=FORM, frag="#loosecut=" + "a" * 32, at=PAGE, js="submit.js"):
         page = self.browser.new_page()
         self.addCleanup(page.close)
         page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=form % (extra, answer)))
-        page.goto(PAGE + frag)
+        page.goto(at + frag)
         page.evaluate(STUB % json.dumps({"url": "https://www.instagram.com/reel/abc/", "campaign": CID, "test": test}))
-        page.add_script_tag(content=(ADDON / "submit.js").read_text())
+        page.add_script_tag(content=(ADDON / js).read_text(encoding="utf-8").replace("60000", "2000"))       # don't wait a minute for nothing
         page.wait_for_timeout(600)
         if frag:
             page.wait_for_function("log.some(m=>m.type==='report'&&m.state!=='pressing')", timeout=20000)
@@ -192,6 +212,31 @@ class AddonTests(unittest.TestCase):
         self.assertEqual((r["log"], r["sent"]), ([["tested", ""]], []))
         r = self.run_addon(extra="<input type=text placeholder='Your phone'>")
         self.assertEqual((r["log"][0][0], r["sent"], r["closed"]), ("failed", [], False))
+
+    def clipster(self, answer="Post submitted", **kw):
+        return self.run_addon(answer=answer, form=FORM3, at=CLIP, js="clipster.js", **kw)
+
+    def test_clipster_checks_then_submits_once(self):
+        for a in ("Post submitted", "same"):
+            r = self.clipster(a)
+            self.assertEqual(([x[0] for x in r["log"]], r["sent"], r["closed"], r["hash"]), (["pressing", "done"], ["https://www.instagram.com/reel/abc/"], True, ""), a)
+
+    def test_clipster_refusing_submits_nothing_and_says_why(self):
+        r = self.clipster("!Submission is too old for campaign")
+        self.assertEqual((r["log"][-1][0], r["sent"], r["closed"]), ("failed", [], False))
+        self.assertIn("too old", r["log"][-1][1])
+
+    def test_clipster_unknown_answer_is_unsure_and_the_tab_stays(self):
+        r = self.clipster("?")
+        self.assertEqual((r["log"][-1][0], r["sent"], r["closed"]), ("unsure", [], False))
+
+    def test_clipster_test_mode_and_changed_form(self):
+        r = self.clipster(test=True)
+        self.assertEqual((r["log"], r["sent"], r["closed"]), ([["tested", ""]], [], True))
+        r = self.clipster(extra="<input type=text placeholder='Your phone'>")
+        self.assertEqual((r["log"][0][0], r["sent"]), ("failed", []))
+        r = self.clipster(frag="")
+        self.assertEqual((r["log"], r["sent"]), ([], []))
 
     def test_does_nothing_on_a_normal_visit(self):
         r = self.run_addon(frag="")
