@@ -326,7 +326,7 @@ class Worker:
     def keep_version(self, clip: dict) -> None:
         """Before a clip is rendered again, keep the current video and its plan so the user can go back."""
         out = Path(clip.get("out_path") or "")
-        if not out.exists() or not clip.get("plan"):
+        if not out.is_file() or not clip.get("plan"):
             return
         vdir = self.store.root / "versions" / str(clip["id"])
         vdir.mkdir(parents=True, exist_ok=True)

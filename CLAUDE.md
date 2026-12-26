@@ -316,6 +316,11 @@ The second clipping platform is **ClipFlip** (clipflip.io; creator pages under /
 - The director's shot changes were up to 2 seconds off the show's real cuts, which put Olsen out of frame. #164-#173 were corrected by hand. For `show` campaigns it's automatic now (`shots.follow_cuts`): changes move to the nearest real cut (within 2 s), and a close view stays only where a face is seen steadily and near the director's guess; otherwise the whole picture is shown. Faces are followed with YuNet (`facecam.faces`, model in `studio/assets/models`, MIT, 230 KB): it sees people in caps and from the side, 14 ms a frame. `shots.track` uses it for camera clips too; finding the webcam box still uses the old finder. Plan field `hook_at` moves the hook off a face.
 - `sweep.ended`: a stream counts as new if it ENDED after the last check, so one that was still live isn't skipped.
 
+## 9l. Two supplied videos: BC.GAME Face to Face (Dec 26)
+Content Rewards, $1 per 1,000 views, minimum payout $10, maximum $20 per clip, Instagram and X only. BC.GAME is an online casino. X is by hand.
+- The two supplied videos (Drive) are finished vertical edits with the logo in a black bar, so the clips were composed by hand from the picture inside: split screen, close-ups that follow both faces (YuNet), new cuts. Composed videos: `studio_data/uploads/bcgame`, originals: `studio_data/footage/bcgame`. Clips #186-#189 have a locked hand-made plan; a normal Re-edit would hand the composed video to Gemini.
+- Campaign logo 50% wide, top left, full opacity (has to be visible all the time). `hook_at` 0.186 keeps the hook off it. No account picked, no page link, `auto_submit` off.
+
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
 
