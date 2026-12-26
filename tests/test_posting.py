@@ -298,6 +298,22 @@ class NeverTwiceTests(Base):
         self.p.tick(time.time() + 4 * 3600)                                                  # ... until it may post again
         self.assertEqual([m["channelId"] for m in self.buffer.made].count("ig1"), 3)
 
+    def test_a_hiccup_at_the_service_is_retried_twice(self):
+        self.camp()
+        cid, now, seen = self.clip(), time.time(), []
+        why = {"state": "failed", "error": "The media for this post hit some delays while processing. Please retry the post or reach out to support at hello@buffer.com so we can help."}
+        self.buffer.answers = {f"buffer-{i}": why for i in (1, 2, 3)}
+        for i in range(3):
+            self.p.tick(now)
+            self.assertEqual(len(self.buffer.made), i + 1)
+            r = self.p.rows("clip_id=?", (cid,))[0]
+            now = r["retry_at"] + 1
+            self.p.check(now, posting.services(self.store.settings()))
+            r = self.p.rows("clip_id=?", (cid,))[0]
+            seen.append(r["status"])
+            now = (r["retry_at"] or now) + 1
+        self.assertEqual(seen, ["waiting", "waiting", "failed"])
+
     def test_a_full_account_rests_only_until_its_oldest_post_makes_room(self):
         self.camp()
         now = time.time()
