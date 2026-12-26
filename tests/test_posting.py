@@ -298,6 +298,30 @@ class NeverTwiceTests(Base):
         self.p.tick(time.time() + 4 * 3600)                                                  # ... until it may post again
         self.assertEqual([m["channelId"] for m in self.buffer.made].count("ig1"), 3)
 
+    def test_a_full_account_rests_only_until_its_oldest_post_makes_room(self):
+        self.camp()
+        now = time.time()
+        old, new, r = [self.clip() for _ in range(3)]
+        self.p.plan()
+        row = lambda c: self.p.rows("clip_id=?", (c,))[0]
+        rest = lambda: (self.p._daily_limit(row(r), "daily posting limit", now), self.store.settings()["account_pause"][row(r)["account"]] - now)[1]
+        self.p.update(row(new)["id"], status="posted", due=now - 4 * 3600, posted_at=now - 4 * 3600)
+        self.p.update(row(old)["id"], status="posted", due=now - 22 * 3600, posted_at=now - 22 * 3600)
+        self.assertAlmostEqual(rest(), 2 * 3600 + 600, delta=5)
+        self.p.update(row(old)["id"], due=now - 86390, posted_at=now - 86390)        # seconds short of a day: not refused again at once
+        self.assertAlmostEqual(rest(), 1800, delta=5)
+
+    def test_a_slot_is_free_a_day_after_the_post_was_live_not_after_its_plan(self):
+        self.camp()
+        self.store.save_settings({"post_per_account_day": 1})
+        a, b = self.clip(), self.clip()
+        self.p.plan()
+        now, live = time.time(), time.time() - 86400 + 900
+        self.p.update(self.p.rows("clip_id=?", (a,))[0]["id"], status="posted", due=live - 120, posted_at=live)
+        nxt = self.p.next_up(now, posting.services(self.store.settings()))
+        self.assertEqual(nxt[0]["clip_id"], b)
+        self.assertGreaterEqual(nxt[1], live + posting.DAY)
+
     def test_the_services_own_limit_per_platform(self):
         self.buffer.per_day = {"instagram": 2}
         self.camp()

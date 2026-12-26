@@ -27,6 +27,7 @@ log = logging.getLogger("posting")
 
 AHEAD = 12 * 3600               # hand clips to the service this long before they go out
 SOON = 15 * 60                  # ... but only this long when links have a hand-in limit
+DAY = 86400 + 600               # a post counts for 24 h from when it was really live; a bit more, so the next isn't refused
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
 DAILY = re.compile(r"daily[\w ]* (limit|cap)|posting limit|upload ?limit|exceeded the number of videos", re.I)      # "this post would go over this channel's daily posting limit"
@@ -208,7 +209,7 @@ class Poster:
         def most(r: dict) -> int:           # the service may allow fewer a day than the user's setting
             return min(cap, getattr(svcs[accounts[r["account"]]["service"]], "per_day", {}).get(r["platform"], cap))
         for g in given:
-            used.setdefault(g["account"], []).append(g["due"])
+            used.setdefault(g["account"], []).append(max(g["due"], g["posted_at"] or 0))
             if g["status"] != "posted":
                 waiting[g["account"]] = waiting.get(g["account"], 0) + 1
         ahead = SOON if any(submit_minutes(camps[r["campaign"]]) for r in rows) else AHEAD
@@ -220,7 +221,7 @@ class Poster:
                 continue
             fits = [r for r in rows if hours_ok(camps[r["campaign"]], slot)
                     and waiting.get(r["account"], 0) < svcs[accounts[r["account"]]["service"]].max_waiting
-                    and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < 86400) < most(r)]
+                    and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < DAY) < most(r)]
             if fits:            # the account that has waited longest goes next; its oldest clip first
                 return min(fits, key=lambda r: (max(used.get(r["account"], [0])), r["created"], r["clip_id"], r["id"])), slot
             slot += 300
@@ -304,8 +305,8 @@ class Poster:
     def _daily_limit(self, r: dict, why: str, now: float) -> None:
         """The account is full for today: the clip goes back in line and the account rests, so its
         clips don't use up everybody's slots only to be refused."""
-        last = max((p["posted_at"] for p in self.rows("account=? AND status='posted' AND posted_at IS NOT NULL", (r["account"],))), default=0)
-        until = max(last + 86400 + 600, now + 3 * 3600)
+        live = [p["posted_at"] for p in self.rows("account=? AND status='posted' AND posted_at>?", (r["account"], now - 86400))]
+        until = max(min(live) + DAY, now + 1800) if live else now + 3 * 3600       # the oldest one makes room first
         self.store.save_settings({"account_pause": {**(self.store.settings().get("account_pause") or {}), r["account"]: until}})
         self.update(r["id"], status="waiting", due=None, service_id=None, request=None, tries=0, checks=0, retry_at=None, error=why)
         log.info("%s is at its daily limit until %s", r["account"], time.strftime("%d %H:%M", time.localtime(until)))
