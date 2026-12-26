@@ -317,10 +317,19 @@ The second clipping platform is **ClipFlip** (clipflip.io; creator pages under /
 - `sweep.ended`: a stream counts as new if it ENDED after the last check, so one that was still live isn't skipped.
 
 ## 9l. Two supplied videos: BC.GAME Face to Face (Dec 26)
-**Cancelled by the user the same day:** the campaign and clips #186-#189 are deleted, nothing was posted. Only the supplied originals are left, in `studio_data/footage/bcgame`.
+**Cancelled by the user the same day:** the campaign and clips #186-#189 are deleted, nothing was posted. The supplied originals are deleted too.
 Content Rewards, $1 per 1,000 views, minimum payout $10, maximum $20 per clip, Instagram and X only. BC.GAME is an online casino. X is by hand.
 - The two supplied videos (Drive) are finished vertical edits with the logo in a black bar, so the clips were composed by hand from the picture inside: split screen, close-ups that follow both faces (YuNet), new cuts. Composed videos: `studio_data/uploads/bcgame`, originals: `studio_data/footage/bcgame`. Clips #186-#189 have a locked hand-made plan; a normal Re-edit would hand the composed video to Gemini.
 - Campaign logo 50% wide, top left, full opacity (has to be visible all the time). `hook_at` 0.186 keeps the hook off it. No account picked, no page link, `auto_submit` off.
+
+## 9m. Stranger Than Heaven, Germany (Dec 26)
+SEGA game campaign on Content Rewards (TikTok, Instagram, YouTube): $2.50 per 1,000 views, a post is paid once past 2,000 views, on-screen text in German only, game logo below the clip, caption starts with "Pre-Order Now!" and has #StrangerThanHeaven and #werbung. The game comes out in mid-January 2027.
+- Footage is on Frame.io (4.16 GB). Only the needed seconds were streamed in 1080p, into `studio_data/footage/stranger`; composed videos: `studio_data/uploads/stranger`. The picture is cropped so the game's English subtitles and most of its on-screen text are gone.
+- Clips #190-#197 have a locked hand-made plan: a normal Re-edit would hand the composed video to Gemini.
+- Left out: the arm wrestling (played for money), the trailer after 0:39 (later eras aren't allowed), a racist insult at about 6:21 in the prologue. Never compare the game to Yakuza.
+- No account picked, no page link, `auto_submit` off (the user's call).
+- For every new campaign, say first whether it has betting or anything haram, before setting it up.
+- `posting.HICCUP`: a post that failed because Buffer had trouble processing the video is tried again by itself, at most twice.
 
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
