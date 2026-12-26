@@ -317,7 +317,7 @@ The second clipping platform is **ClipFlip** (clipflip.io; creator pages under /
 - `sweep.ended`: a stream counts as new if it ENDED after the last check, so one that was still live isn't skipped.
 
 ## 9l. Two supplied videos: BC.GAME Face to Face (Dec 26)
-**Cancelled by the user the same day:** campaign switched off, clips #186-#189 turned down, nothing was posted.
+**Cancelled by the user the same day:** the campaign and clips #186-#189 are deleted, nothing was posted. Only the supplied originals are left, in `studio_data/footage/bcgame`.
 Content Rewards, $1 per 1,000 views, minimum payout $10, maximum $20 per clip, Instagram and X only. BC.GAME is an online casino. X is by hand.
 - The two supplied videos (Drive) are finished vertical edits with the logo in a black bar, so the clips were composed by hand from the picture inside: split screen, close-ups that follow both faces (YuNet), new cuts. Composed videos: `studio_data/uploads/bcgame`, originals: `studio_data/footage/bcgame`. Clips #186-#189 have a locked hand-made plan; a normal Re-edit would hand the composed video to Gemini.
 - Campaign logo 50% wide, top left, full opacity (has to be visible all the time). `hook_at` 0.186 keeps the hook off it. No account picked, no page link, `auto_submit` off.
