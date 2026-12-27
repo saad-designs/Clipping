@@ -1,6 +1,6 @@
 // Runs on Vyro. Does nothing unless Loose Cut opened the page (#loosecut=<job>).
 // Vyro's form: Submit post -> Use a link instead -> the link (it then fills in the account and the
-// campaign itself) -> "My post follows campaign rules" -> Continue. What comes after Continue hasn't been seen yet.
+// campaign itself) -> "My post follows campaign rules" -> Continue -> Vyro's own checks -> Submit.
 (async () => {
   const token = (location.hash.match(/^#loosecut=([\w-]+)$/) || [])[1];
   if (!token) return;
