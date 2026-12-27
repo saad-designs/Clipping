@@ -1,4 +1,4 @@
-"""Hands in the links of clips that went live to their campaign on Content Rewards or Clipster.
+"""Hands in the links of clips that went live to their campaign on Content Rewards, Clipster or Vyro.
 
 They have no way in for programs, so this uses the user's own Chrome, where they're
 signed in: Loose Cut opens the campaign's page with a one-time job number, the add-on in
@@ -24,27 +24,34 @@ log = logging.getLogger("submit")
 
 PAGE = re.compile(r"^https://(?:www\.)?contentrewards\.com/c/campaigns/([0-9a-f-]{36})(?=$|[/?#])", re.I)
 CLIPSTER = re.compile(r"^https://(?:www\.)?clipster\.com/discover/?\?(?:[^#]*&)?openedCampaignId=([0-9a-f-]{36})(?=$|[&#])", re.I)
-LIMITS = {"Content Rewards": 30, "Clipster": 24 * 60}      # minutes after posting that a link still counts
+VYRO = re.compile(r"^https://app\.vyro\.com/campaigns/?\?(?:[^#]*&)?c=([\w-]+)(?=$|[&#])", re.I)
+# minutes after posting that a link still counts. Vyro names no limit, only that earlier views don't count
+LIMITS = {"Content Rewards": 30, "Clipster": 24 * 60, "Vyro": 7 * 24 * 60}
 TRACKING = re.compile(r"^(utm_\w+|igsh|igshid|stkn|_r|_t|si|feature)$", re.I)
 ANSWER = 180            # the add-on has this long to report back
 MAX_TRIES = 2
 SAFETY = 60             # don't start this close to the end of the time limit
 
 
-def page_of(camp: dict) -> tuple[str, str] | None:
-    """(address, id) of the campaign's own page on Content Rewards or Clipster."""
-    for u in (camp.get("submit_url"), camp.get("url")):
+def page_of(camp: dict, platform: str = "") -> tuple[str, str] | None:
+    """(address, id) of the campaign's own page on one of the three sites. A platform can have its own page
+    (`submit_pages`): Vyro lists some campaigns twice, once for YouTube only."""
+    for u in ((camp.get("submit_pages") or {}).get(platform), camp.get("submit_url"), camp.get("url")):
         m = PAGE.match((u or "").strip())
         if m:
             return f"https://contentrewards.com/c/campaigns/{m[1].lower()}", m[1].lower()
         m = CLIPSTER.match((u or "").strip())
         if m:
             return f"https://www.clipster.com/discover?type=clipping&openedCampaignId={m[1].lower()}", m[1].lower()
+        m = VYRO.match((u or "").strip())
+        if m:
+            return f"https://app.vyro.com/campaigns?c={m[1]}&src=list", m[1]
     return None
 
 
 def site_of(camp: dict) -> str:
-    return "Clipster" if "clipster.com" in (page_of(camp) or [""])[0] else "Content Rewards"
+    address = (page_of(camp) or [""])[0]
+    return "Clipster" if "clipster.com" in address else "Vyro" if "vyro.com" in address else "Content Rewards"
 
 
 def bare(url: str) -> str:
@@ -94,7 +101,7 @@ class Submitter:
             camps = {c["name"]: c for c in self.store.campaigns()}
             for r in self.poster.rows("status='posted' AND submitted_at IS NULL AND submit_state IS NULL ORDER BY posted_at"):
                 camp = camps.get(r["campaign"]) or {}
-                page = page_of(camp)
+                page = page_of(camp, r["platform"])
                 if not camp.get("auto_submit") or not page or not r["posted_at"]:
                     continue
                 if now > r["posted_at"] + submit_minutes(camp) * 60 - SAFETY:
@@ -115,7 +122,7 @@ class Submitter:
         """The whole route without submitting: open the page, fill in a made-up link, cancel."""
         page = page_of(camp)
         if not page:
-            raise ValueError("Add the campaign's page on Content Rewards or Clipster first.")
+            raise ValueError("Add the campaign's page on Content Rewards, Clipster or Vyro first.")
         with self.lock:
             self._expire(time.time())
             if self.job:

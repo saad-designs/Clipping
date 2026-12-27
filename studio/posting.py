@@ -60,7 +60,7 @@ def guess_platforms(camp: dict) -> list[str]:
 
 
 def submit_minutes(camp: dict) -> int:
-    """How soon after posting the link must be handed in; 0 = no limit. Content Rewards: 30, Clipster: 24 hours."""
+    """How soon after posting the link must be handed in; 0 = no limit. See submit.LIMITS."""
     page = submit.page_of(camp)
     on_cr = page or re.search(r"(^|[/.])contentrewards\.com", camp.get("url") or "")
     return int(camp.get("submit_minutes") or 0) or (submit.LIMITS[submit.site_of(camp)] if on_cr else 0)
@@ -464,7 +464,7 @@ class Poster:
             out.append({k: r[k] for k in ("id", "clip_id", "campaign", "platform", "status", "due", "url", "error", "posted_at", "submitted_at", "submit_state", "submit_note")}
                        | {"account": (accounts.get(r["account"]) or {}).get("name") or "account not connected",
                           "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",
-                          "submit_url": (submit.page_of(camp) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None,
+                          "submit_url": (submit.page_of(camp, r["platform"]) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None,
                           "missed": self.missed(r, camp, now)})
         setup = []
         for c in camps.values():

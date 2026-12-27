@@ -49,6 +49,18 @@ class SubmitTests(Base):
         self.assertEqual(self.s.fetch(self.token())["url"], "https://www.instagram.com/reel/abc/")
         self.assertEqual(submit.bare("https://www.youtube.com/watch?v=abc&si=z"), "https://www.youtube.com/watch?v=abc")
 
+    def test_vyro_page_and_a_separate_one_for_youtube(self):
+        v = "https://app.vyro.com/campaigns?c=%s&src=list"
+        c = {"url": v % "monkey-3IG", "submit_pages": {"youtube": v % "monkey-YT"}}
+        self.assertEqual((submit.page_of(c), submit.page_of(c, "tiktok")[1], submit.page_of(c, "youtube")[1], submit.site_of(c)),
+                         ((c["url"], "monkey-3IG"), "monkey-3IG", "monkey-YT", "Vyro"))
+        for bad in ("https://app.vyro.com.evil.com/campaigns?c=x", "https://app.vyro.com/campaigns", "https://app.vyro.com/campaigns?src=list"):
+            self.assertIsNone(submit.page_of({"url": bad}))
+        self.live(submit_url="", url="https://www.instagram.com/reel/abc/")
+        self.camp(slug="lauren", url=c["url"], submit_url="", submit_pages={"instagram": v % "own"})
+        self.s.tick()
+        self.assertTrue(self.opened[0].startswith((v % "own") + "#loosecut="))
+
     def test_the_whole_way(self):
         pid = self.live()
         self.s.tick()
@@ -147,6 +159,19 @@ FORM3 = """<main><div role=dialog id=d><div id=f hidden><button aria-label="Clos
 g.onclick=()=>{const a='%s',v=$('textarea').value;window.checked=(window.checked||[]).concat(v);if(a.startsWith('!')){m.textContent=a.slice(1);return}
 if(a==='?'){m.textContent='Something nobody has seen';return}
 m.innerHTML='<button>'+(a==='same'?'Submit Content':'Submit 1 post')+'</button>';m.firstChild.onclick=()=>{window.sent=(window.sent||[]).concat(v);m.textContent=a==='same'?'Post submitted':a}}</script>"""
+VYRO = "https://app.vyro.com/campaigns?c=pat-ridge-nZK&src=list"
+# Vyro: the link brings up the account, the campaign and the rules box; first an extra field, answer after Continue
+FORM4 = """<main><div role=dialog id=d><div><b>Graceland Ranch</b><b>Pat Ridge | Viral Clips 2</b></div><button id=o>JOIN</button></div></main>%s
+<script>const d=document.querySelector('#d'),A='%s',P=A==='other'?'Pat Ridge | Viral Clips 1':'Pat Ridge | Viral Clips 2';let n=0;
+if(A==='join')o.textContent='Join campaign';else o.textContent='Submit post';
+o.onclick=()=>{if(++n<2||A==='join')return;history.pushState({},'','/campaigns/add-clips');d.innerHTML='<h2>Submit post</h2><button role=combobox>Select social account</button><button id=u>Use a link instead</button><button disabled>Continue</button>';
+d.querySelector('#u').onclick=()=>{d.innerHTML='<h2>Submit post</h2><label>Link your social post</label><input type=url name=videoUrl><div id=r></div><button id=g disabled>Continue</button><p id=m></p>';
+const i=d.querySelector('input'),g=d.querySelector('#g'),m=d.querySelector('#m');
+i.oninput=()=>{d.querySelector('#r').innerHTML='<button role=combobox><b>loose.cut</b><b>Instagram</b></button><button role=combobox id=c>Choose a campaign...</button><p>This account can submit 5 posts today.</p>'+(A==='extra'?'<input type=text>':'')+'<label>My post follows campaign rules</label><button role=checkbox aria-checked=false id=t>_</button>';
+setTimeout(()=>{d.querySelector('#c').innerHTML='<b>Graceland Ranch</b><b>'+P+'</b>'},900);
+d.querySelector('#t').onclick=(e)=>{e.target.setAttribute('aria-checked','true');g.disabled=A==='full'}};
+g.onclick=()=>{window.checked=(window.checked||[]).concat(i.value);const S=()=>{window.sent=(window.sent||[]).concat(i.value);d.innerHTML='<p>Post submitted</p>'};
+if(A==='last'){d.innerHTML='<h2>Check your post</h2><button id=s>Submit post</button>';d.querySelector('#s').onclick=S}else if(A==='ok')S();else m.textContent=A}}}</script>"""
 STUB = "window.log=[];window.chrome={runtime:{sendMessage:async m=>{log.push(m);return m.type==='job'?%s:{ok:true}}}};"
 
 
@@ -173,12 +198,12 @@ class AddonTests(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def run_addon(self, extra="", answer="Clip submitted", test=False, form=FORM, frag="#loosecut=" + "a" * 32, at=PAGE, js="submit.js"):
+    def run_addon(self, extra="", answer="Clip submitted", test=False, form=FORM, frag="#loosecut=" + "a" * 32, at=PAGE, js="submit.js", campaign=CID):
         page = self.browser.new_page()
         self.addCleanup(page.close)
         page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=form % (extra, answer)))
         page.goto(at + frag)
-        page.evaluate(STUB % json.dumps({"url": "https://www.instagram.com/reel/abc/", "campaign": CID, "test": test}))
+        page.evaluate(STUB % json.dumps({"url": "https://www.instagram.com/reel/abc/", "campaign": campaign, "test": test}))
         page.add_script_tag(content=(ADDON / js).read_text(encoding="utf-8").replace("60000", "2000"))       # don't wait a minute for nothing
         page.wait_for_timeout(600)
         if frag:
@@ -237,6 +262,27 @@ class AddonTests(unittest.TestCase):
         self.assertEqual((r["log"][0][0], r["sent"]), ("failed", []))
         r = self.clipster(frag="")
         self.assertEqual((r["log"], r["sent"]), ([], []))
+
+    def vyro(self, answer="ok", **kw):
+        return self.run_addon(answer=answer, form=FORM4, at=VYRO, js="vyro.js", campaign="pat-ridge-nZK", **kw)
+
+    def test_vyro_submits_once_with_or_without_a_last_step(self):
+        for a in ("ok", "last"):
+            r = self.vyro(a)
+            self.assertEqual(([x[0] for x in r["log"]], r["sent"], r["closed"], r["hash"]), (["pressing", "done"], ["https://www.instagram.com/reel/abc/"], True, ""), a)
+
+    def test_vyro_leaves_alone_what_it_does_not_know(self):
+        for a, why in (("join", "joined"), ("other", "another campaign"), ("extra", "has changed"), ("full", "5 posts today")):
+            r = self.vyro(a)
+            self.assertEqual((r["log"][0][0], r["sent"], r["closed"]), ("failed", [], False), a)
+            self.assertIn(why, r["log"][0][1])
+        self.assertEqual(self.vyro("Something nobody has seen")["log"][-1][0], "unsure")
+        self.assertEqual(self.vyro("This post is too old")["log"][-1][0], "failed")
+
+    def test_vyro_test_mode_and_normal_visit(self):
+        r = self.vyro(test=True)
+        self.assertEqual((r["log"], r["sent"], r["closed"]), ([["tested", ""]], [], True))
+        self.assertEqual(self.vyro(frag="")["log"], [])
 
     def test_does_nothing_on_a_normal_visit(self):
         r = self.run_addon(frag="")
