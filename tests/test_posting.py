@@ -341,6 +341,16 @@ class NeverTwiceTests(Base):
         self.p.update(row(old)["id"], due=now - 86390, posted_at=now - 86390)        # seconds short of a day: not refused again at once
         self.assertAlmostEqual(rest(), 1800, delta=5)
 
+    def test_a_campaign_that_ends_soon_posts_first(self):
+        self.camp()
+        self.camp("Soon", post_first=True)
+        self.clip()
+        time.sleep(0.02)
+        late = self.clip("Soon")
+        self.p.plan()
+        row, _ = self.p.next_up(time.time(), posting.services(self.store.settings()))
+        self.assertEqual(row["clip_id"], late if isinstance(late, int) else late["id"])
+
     def test_a_slot_is_free_a_day_after_the_post_was_live_not_after_its_plan(self):
         self.camp()
         self.store.save_settings({"post_per_account_day": 1})

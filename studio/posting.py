@@ -225,8 +225,9 @@ class Poster:
             fits = [r for r in rows if hours_ok(camps[r["campaign"]], slot)
                     and waiting.get(r["account"], 0) < svcs[accounts[r["account"]]["service"]].max_waiting
                     and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < DAY) < most(r)]
-            if fits:            # the account that has waited longest goes next; its oldest clip first
-                return min(fits, key=lambda r: (max(used.get(r["account"], [0])), r["created"], r["clip_id"], r["id"])), slot
+            if fits:            # the account that has waited longest goes next; a campaign that ends soon first, then its oldest clip
+                return min(fits, key=lambda r: (max(used.get(r["account"], [0])), not camps[r["campaign"]].get("post_first"),
+                                                r["created"], r["clip_id"], r["id"])), slot
             slot += 300
         return None
 
