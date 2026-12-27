@@ -349,7 +349,7 @@ Third platform: **Vyro** (app.vyro.com, the user is signed in in Chrome). A post
 - **Tastebuds** (MrBeast channel, "I Cooked For a Monkey", ends about 1 Jan 2027): Instagram + TikTok $1.00 and YouTube Shorts $2.00 per 1,000 views are two listings, join both. Clips #201-#205. Left out: the piglet (1:36-2:09), the alligator's hot dog (13:19-14:30), the bacon line.
 - **Pat Ridge | Viral Clips 2** (sober living house, ends about 8 Jan 2027): $700 in total for everyone. Clips #198-#200. The hook must be one of three given lines. Left out: the arrest video (swearing, a resident in handcuffs) and a resident's full name.
 - Both: hand-made locked plans, composed videos in `studio_data/uploads/tastebuds` and `patridge`, footage streamed from Frame.io into `studio_data/footage/`. A normal Re-edit would hand the composed video to Gemini. No accounts picked. `lock_plan` is cleared after every render: set it to 1 again before queueing such a clip.
-- Campaign field `post_first`: its clips go ahead of the other campaigns' waiting posts. On for Tastebuds.
+- Campaign field `post_first`: its clips go ahead of the other campaigns' waiting posts. On for Tastebuds and Pat Ridge.
 
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
