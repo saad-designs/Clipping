@@ -30,6 +30,7 @@ LIMITS = {"Content Rewards": 30, "Clipster": 24 * 60, "Vyro": 7 * 24 * 60}
 TRACKING = re.compile(r"^(utm_\w+|igsh|igshid|stkn|_r|_t|si|feature)$", re.I)
 ANSWER = 180            # the add-on has this long to report back
 MAX_TRIES = 2
+LOCKED = 3600           # a campaign that takes no links right now is asked again after this
 SAFETY = 60             # don't start this close to the end of the time limit
 
 
@@ -88,6 +89,7 @@ class Submitter:
         self.store, self.poster, self.opener = store, poster, opener
         self.lock = threading.RLock()
         self.job: dict | None = None            # one at a time
+        self.locked: dict[str, float] = {}      # campaign id -> when to ask again
         self.test: dict = {}                    # result of the last test, for the Posting page
 
     # ---- what's due ---------------------------------------------------------------
@@ -108,7 +110,7 @@ class Submitter:
                     self.poster.update(r["id"], submit_state="failed", submit_note="Not handed in within the time limit"
                                        + ("" if r["url"] else ": the platform's link came too late"))
                     continue
-                if not r["url"]:
+                if not r["url"] or self.locked.get(page[1], 0) > now:
                     continue
                 if r["submit_tries"] >= MAX_TRIES:
                     self.poster.update(r["id"], submit_state="failed")
@@ -174,7 +176,7 @@ class Submitter:
                     return False
                 self.job["stage"] = "pressing"
                 return True
-            if state not in ("done", "tested", "unsure", "failed") or (state == "done" and self.job["stage"] != "pressing"):
+            if state not in ("done", "tested", "unsure", "failed", "locked") or (state == "done" and self.job["stage"] != "pressing"):
                 return False
             if state == "failed" and self.job["stage"] == "filling" and re.search("button isn't on|window didn't open", note) and not self.job["test"]:
                 state = "retry"         # a page that loads slowly: nothing was pressed, so try once more
@@ -188,6 +190,11 @@ class Submitter:
             self.test = {**self.test, "state": "ok" if state == "tested" else "failed", "note": note, "at": time.time()}
         elif state == "done":
             self.poster.update(j["pid"], submitted_at=time.time(), submit_state="done", submit_note=note or None)
+        elif state == "locked":         # not this link's fault: it waits, and the try doesn't count
+            self.locked[j["page"][1]] = time.time() + LOCKED
+            r = self.poster.row(j["pid"])
+            self.poster.update(j["pid"], submit_tries=max(0, r["submit_tries"] - 1),
+                               submit_note=f"{j['site']} takes no links for this campaign right now ({note}). Tried again every hour")
         elif state == "retry":          # nothing was pressed: the next round tries once more
             self.poster.update(j["pid"], submit_note=note)
         elif state == "unsure":

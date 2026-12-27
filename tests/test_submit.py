@@ -115,6 +115,20 @@ class SubmitTests(Base):
         self.s.tick()
         self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (2, "failed"))
 
+    def test_a_locked_campaign_is_asked_again_every_hour(self):
+        self.live(url="https://www.instagram.com/reel/abc/", submit_url="https://app.vyro.com/campaigns?c=monkey")
+        now = time.time()
+        for i in range(1, 4):
+            self.s.tick(now + (i - 1) * 3700)
+            self.s.tick(now + (i - 1) * 3700)
+            self.s.fetch(self.token())
+            self.assertTrue(self.s.report(self.token(), "locked", "Locked for submissions"))
+            self.s.locked["monkey"] = now + i * 3700 - 10
+            self.s.tick(now + i * 3700 - 60)
+            r = self.p.row(1)
+            self.assertEqual((len(self.opened), r["submit_state"], r["submit_tries"]), (i, None, 0))
+        self.assertIn("Locked", r["submit_note"])
+
     def test_handed_in_by_hand_meanwhile(self):
         self.live()
         self.s.tick()
@@ -163,7 +177,7 @@ VYRO = "https://app.vyro.com/campaigns?c=pat-ridge-nZK&src=list"
 # Vyro: the link brings up the account, the campaign and the rules box; first an extra field, answer after Continue
 FORM4 = """<main><div role=dialog id=d><div><b>Graceland Ranch</b><b>Pat Ridge | Viral Clips 2</b></div><button id=o>JOIN</button></div></main>%s
 <script>const d=document.querySelector('#d'),A='%s',P=A==='other'?'Pat Ridge | Viral Clips 1':'Pat Ridge | Viral Clips 2';let n=0;
-if(A==='join')o.textContent='Join campaign';else o.textContent='Submit post';
+if(A==='join')o.textContent='Join campaign';else if(A==='locked'){o.textContent='Submit post';o.disabled=true;d.innerHTML+='<p>Locked for submissions</p>'}else o.textContent='Submit post';
 o.onclick=()=>{if(++n<2||A==='join')return;history.pushState({},'','/campaigns/add-clips');d.innerHTML='<h2>Submit post</h2><button role=combobox>Select social account</button><button id=u>Use a link instead</button><button disabled>Continue</button>';
 d.querySelector('#u').onclick=()=>{d.innerHTML='<h2>Submit post</h2><label>Link your social post</label><input type=url name=videoUrl><div id=r></div><button id=g disabled>Continue</button><p id=m></p>';
 const i=d.querySelector('input'),g=d.querySelector('#g'),m=d.querySelector('#m');
@@ -278,6 +292,10 @@ class AddonTests(unittest.TestCase):
             self.assertIn(why, r["log"][0][1])
         self.assertEqual(self.vyro("Something nobody has seen")["log"][-1][0], "unsure")
         self.assertEqual(self.vyro("This post is too old")["log"][-1][0], "failed")
+
+    def test_vyro_says_when_a_campaign_is_locked(self):
+        r = self.vyro("locked")
+        self.assertEqual((r["log"], r["sent"], r["closed"]), ([["locked", "Locked for submissions"]], [], True))
 
     def test_vyro_test_mode_and_normal_visit(self):
         r = self.vyro(test=True)

@@ -23,13 +23,17 @@
   const job = await send({ type: "job" });
   if (!job || job.error || !job.url) return;
   // the tab stays open when something is left for the user to look at
-  const finish = async (state, note) => { await send({ type: "report", state, note: (note || "").slice(0, 300) }); if (state === "done" || state === "tested") send({ type: "close" }); };
+  const finish = async (state, note) => { await send({ type: "report", state, note: (note || "").slice(0, 300) }); if (["done", "tested", "locked"].includes(state)) send({ type: "close" }); };
   try {
     if (asked !== job.campaign) return await finish("failed", "Chrome landed on another page. Are you signed in to Vyro?");
     const submit = () => button(/^submit post$/i), join = () => button(/^join campaign$/i);
     await until(() => submit() || join() || !location.pathname.startsWith("/campaigns"), 30000);
     if (!submit()) return await finish("failed", join() ? "You haven't joined this campaign on Vyro yet. Press Join campaign there"
       : !location.pathname.startsWith("/campaigns") ? "You're signed out of Vyro in Chrome" : "The Submit post button isn't on the campaign's page");
+    if (!(await until(() => submit() && !off(submit()), 8000))) {      // greyed out: the budget is nearly gone, it may open again
+      const why = [...words()].find((w) => /locked|not accepted|paused/i.test(w));
+      return await finish(why ? "locked" : "failed", why || "Submit post is switched off on the campaign's page");
+    }
     const page = inDialog("*").filter((e) => !e.children.length).map(text);      // the campaign's name is in here
     const byLink = () => button(/^use a link instead$/i);
     for (let i = 0; i < 8 && !byLink() && !linkBox(); i++) { submit()?.click(); await until(() => byLink() || linkBox(), 4000); }
