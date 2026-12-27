@@ -81,5 +81,17 @@ class TinyFacecamTests(unittest.TestCase):
         self.assertEqual((r.kind, r.cam, r.overlay), ("webcam", real, True))
 
 
+def test_the_director_is_told_about_long_silences_and_plans_the_opening():
+    from studio import gemini_director as gd
+    from studio.editor.transcribe import Word
+    words = [Word(0, 1, "Watch"), Word(1.2, 2, "this."), Word(8, 9, "What?")]
+    ctx = {"campaign": {"name": "x"}, "duration": 60, "moment": 20, "words": words, "channel": "twitch:x"}
+    assert "2.0-8.0 (6.0 s)" in gd.build_prompt(ctx)
+    assert "LONG SILENCES" not in gd.build_prompt({**ctx, "words": words[:2]})
+    assert "LONG SILENCES" not in gd.build_prompt({**ctx, "channel": "footage:game"})
+    raw = gd.to_raw({"edit_plan": "Show his face.", "opening": "He says it's stolen."}, "m", ctx)
+    assert raw["_edit_plan"] == "Show his face. Opening: He says it's stolen."
+
+
 if __name__ == "__main__":
     unittest.main()

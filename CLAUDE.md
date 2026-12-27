@@ -334,6 +334,12 @@ SEGA game campaign on **Clipster** (clipster.com, not Content Rewards; loose.cut
 - For every new campaign, say first whether it has betting or anything haram, before setting it up.
 - `posting.HICCUP`: a post that failed because Buffer had trouble processing the video is tried again by itself, at most twice.
 
+## 9n. Keeping viewers: opening, middle, ending (Dec 27)
+From a Reel the user sent (VidGent): opening, middle and ending each "leak" viewers. Measured on 53 of our clips: speech starts within 0.2 s and tails are short, but the payoff comes at about 12 s of 26, some clips had long silences (#162: 11 s) and some ended mid-sentence.
+- The Gemini director now has to write down its `opening` (first 2 seconds, why a stranger stays; shown at the end of `edit_plan`), gets a measured LONG SILENCES list (1.5 s and up, not for sports reels: a play needs no words), must finish the last sentence, and may end so that it loops. The check after rendering asks about opening, middle and ending.
+- No payoff teaser at the start on purpose: it gives the joke away.
+- Not known yet: how many viewers swipe away. YouTube Studio in the user's Chrome opens another, empty channel; the loose.cut channel's "viewed vs. swiped away" and retention graph would show which part to work on.
+
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.
 

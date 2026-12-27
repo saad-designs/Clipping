@@ -83,7 +83,7 @@ def _available_at(model: str) -> float:
 
 SCHEMA = {
     "type": "object",
-    "required": ["watched", "speech", "verdict", "story", "edit_type", "edit_plan", "keep", "shots", "zooms", "hook",
+    "required": ["watched", "speech", "verdict", "story", "edit_type", "edit_plan", "opening", "keep", "shots", "zooms", "hook",
                  "caption_style", "caption_why", "caption_fixes", "emphasis_words", "on_screen_text", "post_caption", "focus"],
     "properties": {
         "watched": {
@@ -109,6 +109,7 @@ SCHEMA = {
                   "properties": {"setup_at": {"type": "number"}, "payoff_at": {"type": "number"},
                                  "reaction_at": {"type": "number"},
                                  "beats": {"type": "string", "description": "one line: setup -> payoff -> reaction"}}},
+        "opening": {"type": "string", "description": "the first 2 seconds of YOUR edit: the exact words heard and what is seen, and why a stranger who knows nobody here doesn't swipe. No good reason = choose a later or stronger start"},
         "keep": {"type": "array", "description": "the parts of the source to keep, in order; gaps between them become jump cuts",
                  "items": {"type": "object", "required": ["from", "to", "why"],
                            "properties": {"from": {"type": "number"}, "to": {"type": "number"}, "why": {"type": "string"}}}},
@@ -169,7 +170,7 @@ Work in this order.
    - stunt_or_fail / reveal: the physical action must be visible in full (hands, object, whole body). Never crop out the thing the clip is about.
    - wholesome: let it breathe; few effects.
 
-4. CUT (keep). ONE complete moment. Start at the beginning of the sentence or action that sets it up (no warm-up before it). End right after the reaction has landed, BEFORE the next part begins ("All right…", "Okay, now…", a new task). Never start or end mid-sentence or mid-action: use the SPEECH PAUSES list. Cut dead air (nobody talking, nothing happening, over ~1.5 s) and repeats as jump cuts, never through a sentence, never through the build-up to the payoff. Stay within the campaign's min/max seconds: too long = trim the setup or dead air, NEVER the payoff or reaction. If the whole moment can't fit, post: false.
+4. CUT (keep). ONE complete moment. Most viewers who leave do it in the first 2 seconds, so the clip opens on a line or picture that is interesting by itself: a claim, a question, a conflict, something odd already happening. Start at the beginning of that sentence or action, as late as a stranger can still follow. Greetings, "so", "wait", half thoughts and small talk before it go. If the payoff comes later than about 12 s, every sentence before it must earn its place: funny, tense, or needed to get it. Never show the payoff early as a teaser; that gives the joke away. The last words must finish their sentence: never end on "and", "so", "this is how it…". End right after the reaction has landed, while it's still strong, with no wind-down. If the last line happens to lead back into the first, end there, so it loops; don't force it. End BEFORE the next part begins ("All right…", "Okay, now…", a new task). Never start or end mid-sentence or mid-action: use the SPEECH PAUSES list. Go through the LONG SILENCES list one by one: keep one only if you see something happen in it (a look, a laugh, the action itself, tension before the payoff), otherwise cut it. Cut dead air (nobody talking, nothing happening, over ~1.5 s), explanations nobody needs and repeats as jump cuts, never through a sentence, never through the build-up to the payoff. Stay within the campaign's min/max seconds: too long = trim the setup or dead air, NEVER the payoff or reaction. If the whole moment can't fit, post: false.
 
 5. SHOOT (shots). Cover every kept second. Views:
    - wide: the whole frame with blurred bars. For two people, big movement, or anything spread across the frame.
@@ -259,6 +260,9 @@ CHECK_SCHEMA = {
 CHECK_SYSTEM = """You are the editing manager checking a finished vertical Short before it goes to the client. Watch it once as a stranger, then check:
 - Is the person or thing the clip is about fully in view at every moment? A face cut by the edge, an empty part of a room, the action out of frame = serious.
 - Does the view show the right thing at the right time (screen while the screen matters, face while the reaction matters)?
+- Opening: would a stranger stay after the first 2 seconds? Silence, warm-up talk or half a thought there = serious, if a better start exists in this edit.
+- Middle: is there a stretch of over 2 seconds where nobody talks and nothing happens, or talk that adds nothing? Name its start and end. A laugh, a look or the action itself is not a dead stretch.
+- Ending: does the last sentence finish, and does it stop soon after the payoff's reaction? Cut off mid-sentence, or dragging on = serious.
 - Does it start and end cleanly (no half sentences, no run-on into the next topic, payoff and reaction both in)?
 - Does the hook say what really happens in it? Name the second where it happens; if there is none, that is serious.
 - Do captions match the words, and do they cover a face or text that's being read?
@@ -404,6 +408,12 @@ SHOW_EDIT = (" The picture is a normal wide camera shot that changes often: use 
              "labels and logos out of the crop or whole, never cut in half. Many of the people are children: be kind to them in every word.")
 
 
+def long_silences(words: list, least: float = 1.5) -> list[tuple[float, float]]:
+    """Stretches without speech: dead air, or a reaction. Only the director can see which."""
+    words = sorted(words, key=lambda w: w.start)
+    return [(a.end, b.start) for a, b in zip(words, words[1:]) if b.start - a.end >= least]
+
+
 def build_prompt(ctx: dict) -> str:
     from studio.director import transcript_text
     c = ctx["campaign"]
@@ -442,6 +452,8 @@ def build_prompt(ctx: dict) -> str:
     if words:
         parts.append("SPEECH PAUSES (seconds where a sentence ends or speech pauses: the only clean places to start, end or "
                      "jump-cut; cuts elsewhere are moved to the nearest one)\n" + ", ".join(f"{p:.1f}" for p in pauses(words)))
+        if not reel and (gaps := long_silences(words)):      # in a game the commentators often let the play speak
+            parts.append("LONG SILENCES (nobody talks; measured)\n" + ", ".join(f"{a:.1f}-{b:.1f} ({b - a:.1f} s)" for a, b in gaps))
     if c.get("full_camera") and not reel:
         parts.append(FULL_CAMERA)
     if c.get("show") and not reel:
@@ -482,7 +494,7 @@ def to_raw(d: dict, model: str, ctx: dict) -> dict:
     return {
         "keep_start": keep[0]["from"], "keep_end": keep[-1]["to"], "_segments": keep,
         "layout": d.get("layout"), "game_x": d.get("game_x", 0.5), "_focus": d.get("focus") or [],
-        "_shots": d.get("shots") or [], "_edit_type": d.get("edit_type"), "_edit_plan": d.get("edit_plan") or "",
+        "_shots": d.get("shots") or [], "_edit_type": d.get("edit_type"), "_edit_plan": " ".join(x for x in (d.get("edit_plan"), d.get("opening") and f"Opening: {d['opening']}") if x),
         "_caption_why": d.get("caption_why") or "", "_caption_fixes": d.get("caption_fixes") or [],
         "_on_screen_text": d.get("on_screen_text") or [],
         "webcam_box": {"present": False, "x": 0, "y": 0, "w": 0, "h": 0},
