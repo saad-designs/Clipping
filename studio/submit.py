@@ -30,6 +30,7 @@ LIMITS = {"Content Rewards": 30, "Clipster": 24 * 60, "Vyro": 7 * 24 * 60}
 TRACKING = re.compile(r"^(utm_\w+|igsh|igshid|stkn|_r|_t|si|feature)$", re.I)
 ANSWER = 180            # the add-on has this long to report back
 MAX_TRIES = 2
+NO_LINKS = "takes no links for this campaign right now"
 LOCKED = 3600           # a campaign that takes no links right now is asked again after this
 SAFETY = 60             # don't start this close to the end of the time limit
 
@@ -186,6 +187,12 @@ class Submitter:
     def _end(self, state: str, note: str) -> None:
         j, self.job = self.job, None
         log.info("link hand-in: %s %s", state, note)
+        if j["pid"] and state in ("done", "unsure", "failed"):
+            r = self.poster.row(j["pid"]) or {}
+            if NO_LINKS in (r.get("submit_note") or ""):        # it was locked and took this one: let its clips go out again
+                for w in self.poster.rows("status='waiting' AND campaign=? AND platform IN ('instagram','tiktok','youtube') AND retry_at>?", (r["campaign"], time.time())):
+                    if page_of(self.store.campaign(r["campaign"]) or {}, w["platform"]) == j["page"]:
+                        self.poster.update(w["id"], retry_at=None)
         if j["test"]:
             self.test = {**self.test, "state": "ok" if state == "tested" else "failed", "note": note, "at": time.time()}
         elif state == "done":
@@ -194,7 +201,7 @@ class Submitter:
             self.locked[j["page"][1]] = time.time() + LOCKED
             r = self.poster.row(j["pid"])
             self.poster.update(j["pid"], submit_tries=max(0, r["submit_tries"] - 1),
-                               submit_note=f"{j['site']} takes no links for this campaign right now ({note}). Tried again every hour")
+                               submit_note=f"{j['site']} {NO_LINKS} ({note}). Tried again every hour")
         elif state == "retry":          # nothing was pressed: the next round tries once more
             self.poster.update(j["pid"], submit_note=note)
         elif state == "unsure":

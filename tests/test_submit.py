@@ -129,6 +129,30 @@ class SubmitTests(Base):
             self.assertEqual((len(self.opened), r["submit_state"], r["submit_tries"]), (i, None, 0))
         self.assertIn("Locked", r["submit_note"])
 
+    def test_no_clips_go_out_for_a_locked_page_until_it_takes_the_link(self):
+        v = "https://app.vyro.com/campaigns?c="
+        self.live(url="https://www.instagram.com/reel/abc/", submit_url=v + "monkey")
+        self.clip()
+        self.p.plan()
+        w = self.p.rows("status='waiting'")[0]["id"]
+        go = lambda: self.p.next_up(time.time(), posting.services(self.store.settings()))
+        self.assertEqual(go()[0]["id"], w)
+        self.s.tick()
+        self.s.fetch(self.token())
+        self.s.report(self.token(), "locked", "Locked for submissions")
+        self.p.update(w, retry_at=time.time() + 9999)
+        self.assertIsNone(go())
+        self.assertTrue(any("held" in (x["error"] or "") for x in self.p.overview()["posts"]))
+        self.camp(slug="lauren", submit_pages={"instagram": v + "other"})      # another page isn't held
+        self.assertEqual(self.p.held(self.p.row(w), self.store.campaign("lauren"), {"monkey"}), False)
+        self.camp(slug="lauren", submit_pages={})
+        self.s.locked.clear()
+        self.s.tick()
+        self.s.fetch(self.token())
+        self.s.report(self.token(), "pressing", "")
+        self.s.report(self.token(), "done", "Post submitted")
+        self.assertEqual(go()[0]["id"], w)
+
     def test_handed_in_by_hand_meanwhile(self):
         self.live()
         self.s.tick()

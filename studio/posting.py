@@ -190,6 +190,16 @@ class Poster:
                     self.store.db.execute("DELETE FROM posts WHERE id=?", (r["id"],))
             self.store.db.commit()
 
+    def locked(self) -> set[str]:
+        """Campaign pages that take no links right now. A posted link is waiting there and is tried every hour;
+        until it's in, no more clips go out for that page: they'd earn nothing."""
+        camps = {c["name"]: c for c in self.store.campaigns()}
+        return {(submit.page_of(camps.get(r["campaign"]) or {}, r["platform"]) or ("", ""))[1]
+                for r in self.rows("status='posted' AND submitted_at IS NULL AND submit_state IS NULL AND submit_note LIKE ?", (f"%{submit.NO_LINKS}%",))} - {""}
+
+    def held(self, r: dict, camp: dict, locked: set[str]) -> bool:
+        return bool(locked) and (submit.page_of(camp, r["platform"]) or ("", ""))[1] in locked
+
     def next_up(self, now: float, svcs: dict) -> tuple[dict, float] | None:
         """The next clip to hand over and the time it goes out, or None if nothing fits in the next 12 h."""
         s = self.store.settings()
@@ -199,10 +209,10 @@ class Poster:
         accounts = {a["id"]: a for a in self.accounts()}
         resting = s.get("account_pause") or {}
         given = self.rows("status IN ('sending','sent','posted') AND due IS NOT NULL")
-        rows = []
+        rows, locked = [], self.locked()
         for r in self.rows("status='waiting' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created, clip_id, id", (now,)):
             c, a = camps.get(r["campaign"]), accounts.get(r["account"])
-            if (c and c["active"] and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
+            if (c and c["active"] and not self.held(r, c, locked) and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
                     and self.pause.get(a["service"], (0, ""))[0] <= now and resting.get(a["id"], 0) <= now):
                 rows.append(r)
         if not rows:
@@ -457,7 +467,7 @@ class Poster:
         self.plan()
         camps = {c["name"]: c for c in self.store.campaigns()}
         accounts = {a["id"]: a for a in self.accounts()}
-        now, out = time.time(), []
+        now, out, locked = time.time(), [], self.locked()
         for r in self.rows("status!='posted' OR posted_at>? ORDER BY COALESCE(due, 9e12), created, id", (now - 14 * 86400,)):
             clip, camp = self.store.clip(r["clip_id"]) or {}, camps.get(r["campaign"]) or {}
             mins = submit_minutes(camp)
@@ -465,7 +475,8 @@ class Poster:
                        | {"account": (accounts.get(r["account"]) or {}).get("name") or "account not connected",
                           "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",
                           "submit_url": (submit.page_of(camp, r["platform"]) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None,
-                          "missed": self.missed(r, camp, now)})
+                          "missed": self.missed(r, camp, now)}
+                       | ({"error": f"held: {submit.site_of(camp)} {submit.NO_LINKS}"} if r["status"] == "waiting" and self.held(r, camp, locked) else {}))
         setup = []
         for c in camps.values():
             if c["active"]:
