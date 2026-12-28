@@ -332,7 +332,7 @@ SEGA game campaign on **Clipster** (clipster.com, not Content Rewards; loose.cut
 - **Add-on 1.2:** `studio/chrome_extension/clipster.js` (Submit Content -> Paste links -> agree -> Check posts). What Clipster shows after "Check posts" hasn't been seen yet: the script presses a new Submit/Confirm button if one appears, and an answer it doesn't know is reported as "unsure" with the tab left open. After the first real hand-in, check it and correct the wording. `submit.page_of`/`site_of`/`LIMITS` know both sites; `submit.bare` strips tracking from links.
 - German text has no native reviewer; it was gone over twice. Captions don't shrink one very long word (German compounds): avoid them.
 - For every new campaign, say first whether it has betting or anything haram, before setting it up.
-- `posting.HICCUP`: a post that failed because Buffer had trouble processing the video is tried again by itself, at most twice.
+- `posting.HICCUP` (Buffer: "hit some delays while processing"): **never post again by itself.** On TikTok it meant the clip had been taken down: the automatic retry put #177 (YourRAGE, "He leaked it for 1 second") up a second time, and the account got a warning and a strike (seen Dec 28; 3 more similar ones could mean a ban). A third post was cancelled 7 minutes before it went out. #177 must not go to TikTok again.
 
 ## 9n. Keeping viewers: opening, middle, ending (Dec 27)
 From a Reel the user sent (VidGent): opening, middle and ending each "leak" viewers. Measured on 53 of our clips: speech starts within 0.2 s and tails are short, but the payoff comes at about 12 s of 26, some clips had long silences (#162: 11 s) and some ended mid-sentence.

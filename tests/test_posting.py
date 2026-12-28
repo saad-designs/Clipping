@@ -298,21 +298,18 @@ class NeverTwiceTests(Base):
         self.p.tick(time.time() + 4 * 3600)                                                  # ... until it may post again
         self.assertEqual([m["channelId"] for m in self.buffer.made].count("ig1"), 3)
 
-    def test_a_hiccup_at_the_service_is_retried_twice(self):
+    def test_an_unclear_failure_is_never_posted_again_by_itself(self):
+        """TikTok had taken the clip down; Buffer only said the media "hit some delays". Posting it again was a second strike."""
         self.camp()
-        cid, now, seen = self.clip(), time.time(), []
-        why = {"state": "failed", "error": "The media for this post hit some delays while processing. Please retry the post or reach out to support at hello@buffer.com so we can help."}
-        self.buffer.answers = {f"buffer-{i}": why for i in (1, 2, 3)}
-        for i in range(3):
-            self.p.tick(now)
-            self.assertEqual(len(self.buffer.made), i + 1)
-            r = self.p.rows("clip_id=?", (cid,))[0]
-            now = r["retry_at"] + 1
-            self.p.check(now, posting.services(self.store.settings()))
-            r = self.p.rows("clip_id=?", (cid,))[0]
-            seen.append(r["status"])
-            now = (r["retry_at"] or now) + 1
-        self.assertEqual(seen, ["waiting", "waiting", "failed"])
+        cid, now = self.clip(), time.time()
+        self.buffer.answers = {"buffer-1": {"state": "failed", "error": "The media for this post hit some delays while processing. Please retry the post"}}
+        self.p.tick(now)
+        now = self.p.rows("clip_id=?", (cid,))[0]["retry_at"] + 1
+        self.p.check(now, posting.services(self.store.settings()))
+        r = self.p.rows("clip_id=?", (cid,))[0]
+        self.assertEqual((r["status"], "violation" in r["error"]), ("failed", True))
+        self.p.tick(now + 1800)
+        self.assertEqual(len(self.buffer.made), 1)
 
     def test_tiktok_asking_for_a_day_off_loses_no_clips(self):
         self.camp()

@@ -31,7 +31,7 @@ DAY = 86400 + 600               # a post counts for 24 h from when it was really
 LEAD = 10 * 60                  # at least this long from now, so the upload is done in time
 MAX_TRIES = 6
 BLOCKED = re.compile(r"wait 24 hours|large number of posts", re.I)      # TikTok: "detected a large number of posts published through the API for this channel. Wait 24 hours"
-HICCUP = re.compile(r"delays while processing|please retry the post", re.I)      # Buffer: "The media for this post hit some delays while processing. Please retry the post"
+HICCUP = re.compile(r"delays while processing|please retry the post", re.I)      # never post again by itself. Buffer: "The media for this post hit some delays while processing. Please retry the post"
 DAILY = re.compile(r"daily[\w ]* (limit|cap)|posting limit|upload ?limit|exceeded the number of videos", re.I)      # "this post would go over this channel's daily posting limit"
 HAND_CHECK = 100                # ... the first time, when the user is waiting for the link
 CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
@@ -373,9 +373,10 @@ class Poster:
                         self.tell(self.row(r["id"]))
                 elif r["status"] == "sent" and g["state"] == "failed" and (DAILY.search(g.get("error") or "") or BLOCKED.search(g.get("error") or "")):
                     self._daily_limit(r, g["error"], now)
-                elif r["status"] == "sent" and g["state"] == "failed" and r["tries"] < 2 and HICCUP.search(g.get("error") or ""):
-                    self.update(r["id"], status="waiting", due=None, service_id=None, request=None, tries=r["tries"] + 1, checks=0,
-                                retry_at=now + 600, error=g["error"])      # it never went out: back in line
+                elif r["status"] == "sent" and g["state"] == "failed" and HICCUP.search(g.get("error") or ""):
+                    # NOT "it never went out": TikTok had taken #177 down for a violation, and posting it again cost a second strike
+                    self.update(r["id"], status="failed", error="It may have been posted and taken down. Look in the app for a violation first, "
+                                "and don't try again if there is one. " + g["error"])
                 elif r["status"] == "sent":
                     self.update(r["id"], status="failed", error=g.get("error") or (
                         f"It's no longer on {svc.label} (deleted there?)" if g["state"] == "gone" else "The platform refused it"))
