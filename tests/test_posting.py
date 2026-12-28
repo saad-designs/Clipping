@@ -298,6 +298,24 @@ class NeverTwiceTests(Base):
         self.p.tick(time.time() + 4 * 3600)                                                  # ... until it may post again
         self.assertEqual([m["channelId"] for m in self.buffer.made].count("ig1"), 3)
 
+    def test_only_mild_clips_go_to_tiktok_when_asked(self):
+        self.camp(platforms=["instagram", "tiktok"], accounts={"instagram": "buffer:ig1", "tiktok": "zernio:tt1"}, tiktok_mild=True)
+        bad, mild = self.clip(), self.clip()
+        self.store.update_clip(bad, words=[[0, 1, "balls"], [1, 2, "out"]])
+        self.store.update_clip(mild, words=[[0, 1, "Dickens"], [1, 2, "likes"], [2, 3, "cocktails"]])
+        self.p.plan()
+        rows = {(r["clip_id"], r["platform"]): r for r in self.p.rows()}
+        camp = self.store.campaign("lauren")
+        self.assertEqual([self.p.off_tiktok(rows[k], camp) for k in ((bad, "tiktok"), (bad, "instagram"), (mild, "tiktok"))], ["balls out", "", ""])
+        self.assertTrue(any("kept off TikTok" in (x["error"] or "") for x in self.p.overview()["posts"]))
+        now = time.time()
+        for i in range(8):
+            self.p.tick(now + i * 900)
+        self.assertEqual((self.p.row(rows[bad, "tiktok"]["id"])["status"], len(self.zernio.made)), ("waiting", 1))
+        self.p.update(rows[bad, "tiktok"]["id"], status="failed")
+        with self.assertRaises(PostError):
+            self.p.retry(rows[bad, "tiktok"]["id"])
+
     def test_an_unclear_failure_is_never_posted_again_by_itself(self):
         """TikTok had taken the clip down; Buffer only said the media "hit some delays". Posting it again was a second strike."""
         self.camp()

@@ -40,6 +40,7 @@ CAMPAIGN_DEFAULTS = {
     "post_first": False,                 # its clips go ahead of the other campaigns' waiting posts (it ends soon)
     "submit_minutes": 0,                 # links must be handed in within N minutes of posting; 0 = no limit
     "submit_url": "",                    # the campaign's page on contentrewards.com, clipster.com or vyro.com, if `url` is another site
+    "tiktok_mild": False,                # clips with slurs or sexual talk stay off TikTok (posting.RISKY): a strike can cost the account
     "submit_pages": {},                  # platform -> its own page there, when a campaign is listed per platform
     "auto_submit": False,                # hand in links there through the Chrome add-on (studio/submit.py); only the user turns it on
     "paid_label": True,                  # TikTok's "Paid partnership" label

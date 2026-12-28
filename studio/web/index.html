@@ -1233,6 +1233,7 @@ function campaignForm(c, saved = !!c) {
       <label class="f">Campaign page on Content Rewards, Clipster or Vyro <span class="hint">Only if the link at the top goes to another site</span><input name="submit_url" value="${v("submit_url")}" placeholder="https://contentrewards.com/c/campaigns/..."></label>
       <label class="f">Separate page for YouTube <span class="hint">Only if YouTube is listed as its own campaign, as Vyro sometimes does</span><input name="submit_youtube" value="${esc(c?.submit_pages?.youtube || "")}" placeholder="https://app.vyro.com/campaigns?c=..."></label>
       <label class="chk"><input type="checkbox" name="auto_submit" ${c?.auto_submit ? "checked" : ""}> Hand in links for me. I've read this campaign's requirements, and Loose Cut may tick the site's box for every clip (“I've read the submission requirements” “I agree to the campaign terms” or “My post follows campaign rules”) (needs the Chrome add-on, see Posting)</label>
+      <label class="chk"><input type="checkbox" name="tiktok_mild" ${c?.tiktok_mild ? "checked" : ""}> Keep clips with slurs or sexual talk off TikTok (they still go to the other platforms)</label>
       <label class="chk"><input type="checkbox" name="paid_label" ${c?.paid_label !== false ? "checked" : ""}> TikTok “Paid partnership” label (TikTok requires it on content you're paid for)</label>`)}
     ${sec("Style", "Leave on “director decides” for clips that don't all look the same.", `<div class="grid-f">
       <label class="f">Layout <select name="layout"><option value="">Director decides</option>${Object.entries(LAYOUTS).map(([k, l]) => `<option value="${k}" ${c?.layout === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -1264,7 +1265,7 @@ function readCampaign() {
     brand_color: fd.get("brand_color"), logo_corner: fd.get("logo_corner"), logo_scale: +fd.get("logo_scale"),
     platforms: Object.keys(PLAT).filter((k) => fd.get("plat_" + k)), accounts: Object.fromEntries(Object.keys(PLAT).map((k) => [k, fd.get("acc_" + k)]).filter(([, v]) => v)),
     post_hours: fd.get("hours_from") !== "" && fd.get("hours_to") !== "" ? [+fd.get("hours_from"), +fd.get("hours_to")] : null,
-    submit_minutes: +fd.get("submit_minutes") || 0, paid_label: !!fd.get("paid_label"), submit_url: String(fd.get("submit_url") || "").trim(), submit_pages: { ...(c?.submit_pages || {}), youtube: String(fd.get("submit_youtube") || "").trim() }, auto_submit: !!fd.get("auto_submit"),
+    submit_minutes: +fd.get("submit_minutes") || 0, paid_label: !!fd.get("paid_label"), tiktok_mild: !!fd.get("tiktok_mild"), submit_url: String(fd.get("submit_url") || "").trim(), submit_pages: { ...(c?.submit_pages || {}), youtube: String(fd.get("submit_youtube") || "").trim() }, auto_submit: !!fd.get("auto_submit"),
     platform_tags: Object.fromEntries(Object.keys(PLAT).map((k) => [k, String(fd.get("ptag_" + k) || "").trim()]).filter(([, v]) => v)) };
 }
 function openPicker(row) {

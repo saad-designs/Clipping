@@ -32,6 +32,10 @@ LEAD = 10 * 60                  # at least this long from now, so the upload is 
 MAX_TRIES = 6
 BLOCKED = re.compile(r"wait 24 hours|large number of posts", re.I)      # TikTok: "detected a large number of posts published through the API for this channel. Wait 24 hours"
 HICCUP = re.compile(r"delays while processing|please retry the post", re.I)      # never post again by itself. Buffer: "The media for this post hit some delays while processing. Please retry the post"
+# words that keep a clip off TikTok when its campaign asks for that (`tiktok_mild`). Words only: it can't see the picture
+RISKY = re.compile(r"\b(n[i1]gg\w*|fag\w*|retard\w*|whore\w*|slut\w*|puss(?:y|ies)|dicks?|cocks?|cum\w*|penis\w*|vagina\w*|boobs?|tits?|titt\w*|"
+                   r"balls out|freak[- ]ass|nudes?|naked|porn\w*|sex\w*|horny|orgasm\w*|masturbat\w*|jerk\w* off|blow ?jobs?|spank\w*|come faster|lick\w*|"
+                   r"rap(?:e|ed|ist)|kill (?:your|my)self|suicid\w*)\b", re.I)
 DAILY = re.compile(r"daily[\w ]* (limit|cap)|posting limit|upload ?limit|exceeded the number of videos", re.I)      # "this post would go over this channel's daily posting limit"
 HAND_CHECK = 100                # ... the first time, when the user is waiting for the link
 CHECKS = (180, 300, 600, 1800, 3600)      # after the due time: when to ask "is it live?"
@@ -190,6 +194,17 @@ class Poster:
                     self.store.db.execute("DELETE FROM posts WHERE id=?", (r["id"],))
             self.store.db.commit()
 
+    def off_tiktok(self, r: dict, camp: dict) -> str:
+        """The word that keeps this clip off TikTok, or ""."""
+        if r["platform"] != "tiktok" or not camp.get("tiktok_mild"):
+            return ""
+        clip = self.store.clip(r["clip_id"]) or {}
+        plan = clip.get("plan") or {}
+        post = plan.get("post") or {}
+        m = RISKY.search(" ".join([(plan.get("hook") or {}).get("text") or "", post.get("title") or "", post.get("caption") or ""]
+                                  + [w[2] for w in clip.get("words") or []]))
+        return m[0] if m else ""
+
     def locked(self) -> set[str]:
         """Campaign pages that take no links right now. A posted link is waiting there and is tried every hour;
         until it's in, no more clips go out for that page: they'd earn nothing."""
@@ -212,7 +227,7 @@ class Poster:
         rows, locked = [], self.locked()
         for r in self.rows("status='waiting' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created, clip_id, id", (now,)):
             c, a = camps.get(r["campaign"]), accounts.get(r["account"])
-            if (c and c["active"] and not self.held(r, c, locked) and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
+            if (c and c["active"] and not self.held(r, c, locked) and not self.off_tiktok(r, c) and a and not a["problem"] and a["platform"] == r["platform"] and a["service"] in svcs
                     and self.pause.get(a["service"], (0, ""))[0] <= now and resting.get(a["id"], 0) <= now):
                 rows.append(r)
         if not rows:
@@ -386,7 +401,7 @@ class Poster:
         """A clip that's live everywhere its campaign wants it moves to Posted."""
         for clip in self.store.clips("approved", limit=5000):
             camp = self.store.campaign(clip["campaign"])
-            want = platforms_of(camp) if camp else []
+            want = [p for p in (platforms_of(camp) if camp else []) if not self.off_tiktok({"platform": p, "clip_id": clip["id"]}, camp)]
             live = {r["platform"] for r in self.rows("clip_id=? AND status='posted'", (clip["id"],))}
             if want and live >= set(want):
                 try:
@@ -458,6 +473,8 @@ class Poster:
             r = self.row(pid)
             if not r or r["status"] != "failed":
                 raise PostError("only failed posts can be tried again")
+            if bad := self.off_tiktok(r, self.store.campaign(r["campaign"]) or {}):
+                raise PostError(f'This clip stays off TikTok: it says "{bad}"')
             self.update(pid, status="waiting", due=None, service_id=None, request=None, tries=0, checks=0, retry_at=None, error=None)
             self.pause.pop(r["account"].split(":")[0], None)
         self.wake()
@@ -477,7 +494,8 @@ class Poster:
                           "hook": ((clip.get("plan") or {}).get("hook") or {}).get("text") or "",
                           "submit_url": (submit.page_of(camp, r["platform"]) or [camp.get("url") or ""])[0], "auto_submit": bool(camp.get("auto_submit") and submit.page_of(camp)), "submit_by": r["posted_at"] + mins * 60 if mins and r["posted_at"] else None,
                           "missed": self.missed(r, camp, now)}
-                       | ({"error": f"held: {submit.site_of(camp)} {submit.NO_LINKS}"} if r["status"] == "waiting" and self.held(r, camp, locked) else {}))
+                       | ({"error": f"held: {submit.site_of(camp)} {submit.NO_LINKS}"} if r["status"] == "waiting" and self.held(r, camp, locked) else {})
+                       | ({"error": f'kept off TikTok: it says "{bad}"'} if r["status"] == "waiting" and (bad := self.off_tiktok(r, camp)) else {}))
         setup = []
         for c in camps.values():
             if c["active"]:
