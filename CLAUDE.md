@@ -292,6 +292,7 @@ ClipHaus' "NBA FRANCE" campaign (client Prime Video Sport France) hands out clip
 - State Dec 23: campaign set up with 28 links (15 games). First game scouted, 4 clips cut; #119 is in Review, 3 wait for Gemini's free quota. No accounts picked, posting and `auto_submit` off (the user's call).
 - Campaign `language` ("fr"): forces the transcription language and everything the director writes. Captions in other languages than English use whisper large-v3-turbo if it's on the PC (1.6 GB, download by hand: `transcribe.best_model`), otherwise small, which mangles names.
 - Campaign `cta` is now always put in the caption (several separated by `|`, varied per clip); `cta_on_clip` shows it over the last 2.5 seconds.
+- **Paused Dec 31 (the user's word):** since the evening of Dec 30 the page answers "isn't taking clips right now". `active` and `auto_submit` are off; to resume, switch both back on.
 - Campaign rules that software can't meet: half of each post's views must come from France, and each post needs 2,000 views.
 
 ## 9i. "The streamer must fill the frame": YourRAGE (Dec 23)
