@@ -351,6 +351,7 @@ Third platform: **Vyro** (app.vyro.com, the user is signed in in Chrome). A post
 - **Tastebuds** (MrBeast channel, "I Cooked For a Monkey", ends about 1 Jan 2027): Instagram + TikTok $1.00 and YouTube Shorts $2.00 per 1,000 views are two listings, join both. Clips #201-#205. Left out: the piglet (1:36-2:09), the alligator's hot dog (13:19-14:30), the bacon line.
 - **Pat Ridge | Viral Clips 2** (sober living house, ends about 8 Jan 2027): $700 in total for everyone. Clips #198-#200. The hook must be one of three given lines. Left out: the arrest video (swearing, a resident in handcuffs) and a resident's full name.
 - Both: hand-made locked plans, composed videos in `studio_data/uploads/tastebuds` and `patridge`, footage streamed from Frame.io into `studio_data/footage/`. A normal Re-edit would hand the composed video to Gemini. No accounts picked. `lock_plan` is cleared after every render: set it to 1 again before queueing such a clip.
+- **Deleted Dec 31 (the user's word):** both campaigns, clips #198-#205, their files and all 21 posts (8 Instagram, 8 YouTube, 5 TikTok), 6 of which had been handed in. The Vyro add-on code stays. What follows is history.
 - **Paused Dec 29 (the user's word: no Vyro campaign takes clips now):** both campaigns have `active` and `auto_submit` off. Pausing alone doesn't stop link hand-in, `submit.py` only looks at `auto_submit`. To resume, switch both back on. Vyro also refuses a second link from a new account until one post is approved (seen on #198-#202).
 - Campaign field `post_first`: its clips go ahead of the other campaigns' waiting posts. On for Tastebuds and Pat Ridge.
 
@@ -370,7 +371,7 @@ Changed (sources: six YouTube tutorials on clipping, plus our numbers):
 ## 9q. Hamzah (Dec 31)
 Reach's "$8,500 Hamzah Clipping Campaign" on Content Rewards (joined by the user): $1 per 1,000 views, a clip needs 10,000 views to pay, at most $500 per clip. No betting or anything haram in the brief or his titles; it's political (Palestine), so cuts must never change what someone said.
 - Source: YouTube `hamzahsaadah` (IRL event streams of Dec 26-29, 1-6 hours). Long YouTube streams: at most 6 pieces of 20 minutes are watched (`sweep.youtube_pieces`), 12 for "Find more clips".
-- No accounts picked, `auto_submit` off: the user's call. The brief advises an account of its own and turns down accounts of a vastly different niche.
+- Posts on loose.cut on all three (the user's choice, Dec 31); `auto_submit` is off until the user says so. The brief advises an account of its own and turns down accounts of a vastly different niche.
 - **YouTube refused this PC's downloads on Dec 31** ("confirm you're not a bot"), so no clips yet. Don't work around it. A refused check no longer counts as done (`YouTubeBlocked`), and old videos are looked up once, not at every check. Streams older than `sweep_days` need "Find more clips" (14 days).
 
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
