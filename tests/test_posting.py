@@ -129,6 +129,14 @@ class PlanTests(Base):
         self.assertTrue(all(1795 <= g <= 1805 for g in gaps), gaps)
         self.assertGreaterEqual(rows[0]["due"], time.time() + 100)
 
+    def test_the_best_clip_goes_out_first(self):
+        self.camp()
+        ids = [self.clip() for _ in range(3)]
+        for cid, score in zip(ids, (6, 9, 7)):
+            self.store.update_clip(cid, plan={**self.store.clip(cid)["plan"], "quality": 5, "check": {"score": score}})
+        self.p.tick()
+        self.assertEqual([r["clip_id"] for r in self.p.rows("1 ORDER BY due")], [ids[1], ids[2], ids[0]])
+
     def test_clips_saved_at_the_same_moment_go_out_in_order(self):
         self.camp()
         ids = [self.clip() for _ in range(3)]

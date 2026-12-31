@@ -64,7 +64,7 @@ class Timeline:
             e = self.out(w.end)
             if e is None or e < s:
                 e = s + min(w.end - w.start, 0.6)
-            out.append(Word(s, e, w.text))
+            out.append(Word(s, e, w.text, w.who))
         return out
 
 
@@ -230,6 +230,40 @@ def zoom_expr(zooms: list[dict]) -> str | None:
     return "1+" + "+".join(terms) if terms else None
 
 
+PUSH, PUSH_MAX = 0.006, 0.05      # slow push-in: share of the picture per second, and at most
+TIGHTER = 0.07                  # every second piece after a jump cut is this much closer, so the cut looks meant
+
+
+def motion_expr(shots: list[dict], segments: list, fps: int) -> str | None:
+    """How much of the picture is cropped away over time (0 = nothing), for shots of a person. A still picture of
+    someone talking loses people; views with a game, page or text in them are left alone."""
+    cuts, acc = [], 0.0
+    for a, b in segments:
+        cuts.append(acc)
+        acc += b - a
+    terms, closer, before = [], False, None
+    for s in shots:
+        o0, o1 = s["out"]
+        edges = [o0] + [c for c in cuts if o0 + 0.05 < c < o1 - 0.05] + [o1]
+        for p, q in zip(edges, edges[1:]):
+            jump = p > 0 and any(abs(p - c) < 0.05 for c in cuts)
+            closer = s["layout"] == before and (not closer if jump else closer)
+            before = s["layout"]
+            if s["layout"] not in ("fill", "follow"):
+                continue
+            base, push = TIGHTER * closer, min(PUSH_MAX, PUSH * (q - p))
+            f0, f1 = round(p * fps), round(q * fps)
+            terms.append(f"gte(on,{f0})*lt(on,{f1})*({base:.3f}+{push:.4f}*(on-{f0})/{max(f1 - f0, 1)})")
+    return "+".join(terms) or None
+
+
+def motion_filter(crop: str) -> str:
+    """perspective, not scale+crop: it moves by parts of a pixel, so a slow push doesn't shake."""
+    l, r, t, b = f"W*0.5*({crop})", f"W-W*0.5*({crop})", f"H*0.45*({crop})", f"H-H*0.55*({crop})"
+    return (f"perspective=x0='{l}':y0='{t}':x1='{r}':y1='{t}':x2='{l}':y2='{b}':x3='{r}':y3='{b}'"
+            ":interpolation=cubic:sense=source:eval=frame")
+
+
 def output_shots(plan: dict, segments: list) -> list[dict]:
     """The plan's shots (or one per plan for plans without shots), with their start/end in the edited video."""
     t = Timeline(segments)
@@ -307,6 +341,12 @@ def render(src: Path, plan: dict, out: Path, campaign: dict | None = None, words
     else:
         graph = graph.replace("[src]", "[0:v]", 1)
     chain = "[lay]"
+    move = motion_expr(shots, segments, fps) if plan.get("motion") else None
+    if move or plan.get("polish"):       # streams look flat and soft next to what else is in a feed
+        steps = [f"fps={fps}", *([motion_filter(move)] if move else []),
+                 *(["eq=contrast=1.04:saturation=1.12", "unsharp=5:5:0.45:5:5:0"] if plan.get("polish") else [])]
+        graph += f";{chain}{','.join(steps)}[pol]"
+        chain = "[pol]"
     zx = zoom_expr(full_zooms)
     if zx:
         graph += (f";{chain}scale=w='trunc({W}*({zx})/2)*2':h='trunc({H}*({zx})/2)*2':eval=frame,"

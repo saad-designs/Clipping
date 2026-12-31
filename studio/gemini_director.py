@@ -128,14 +128,14 @@ SCHEMA = {
                   "items": {"type": "object", "required": ["t", "x"],
                             "properties": {"t": {"type": "number"},
                                            "x": {"type": "number", "description": "0 = left edge of the frame, 1 = right edge"}}}},
-        "zooms": {"type": "array", "description": "0-3 punch-ins, each tied to something that happens",
+        "zooms": {"type": "array", "description": "0-5 punch-ins, each tied to a word or event that lands",
                   "items": {"type": "object", "required": ["at", "target", "strength", "why"],
                             "properties": {"at": {"type": "number"},
                                            "target": {"type": "string", "enum": ["face", "game"]},
                                            "strength": {"type": "number", "description": "0.08 subtle .. 0.22 strong"},
                                            "why": {"type": "string"}}}},
         "hook": {"type": "object", "required": ["text", "why"],
-                 "properties": {"text": {"type": "string", "description": "2-7 words, or '' for none"}, "why": {"type": "string"}}},
+                 "properties": {"text": {"type": "string", "description": "3-8 words, or '' for none"}, "why": {"type": "string"}}},
         "caption_style": {"type": "string", "enum": list(PRESETS)},
         "caption_why": {"type": "string"},
         "caption_fixes": {"type": "array", "description": "words the transcript got wrong (names, slang, misheard words) that you clearly heard",
@@ -170,7 +170,7 @@ Work in this order.
    - stunt_or_fail / reveal: the physical action must be visible in full (hands, object, whole body). Never crop out the thing the clip is about.
    - wholesome: let it breathe; few effects.
 
-4. CUT (keep). ONE complete moment. Most viewers who leave do it in the first 2 seconds, so the clip opens on a line or picture that is interesting by itself: a claim, a question, a conflict, something odd already happening. Start at the beginning of that sentence or action, as late as a stranger can still follow. Greetings, "so", "wait", half thoughts and small talk before it go. If the payoff comes later than about 12 s, every sentence before it must earn its place: funny, tense, or needed to get it. Never show the payoff early as a teaser; that gives the joke away. The last words must finish their sentence: never end on "and", "so", "this is how it…". End right after the reaction has landed, while it's still strong, with no wind-down. If the last line happens to lead back into the first, end there, so it loops; don't force it. End BEFORE the next part begins ("All right…", "Okay, now…", a new task). Never start or end mid-sentence or mid-action: use the SPEECH PAUSES list. Go through the LONG SILENCES list one by one: keep one only if you see something happen in it (a look, a laugh, the action itself, tension before the payoff), otherwise cut it. Cut dead air (nobody talking, nothing happening, over ~1.5 s), explanations nobody needs and repeats as jump cuts, never through a sentence, never through the build-up to the payoff. Stay within the campaign's min/max seconds: too long = trim the setup or dead air, NEVER the payoff or reaction. If the whole moment can't fit, post: false.
+4. CUT (keep). ONE complete moment. Most viewers who leave do it in the first 2 seconds, so the clip opens on a line AND a picture that are interesting by themselves: a claim, a question, a conflict, something odd already happening. The very first frame must have something to look at: never an empty room, a ceiling, a back turned for no reason, or a half-loaded page. Our own numbers: 7 of 10 viewers swiped away, and the clip that held people best was 17 seconds, odd from the first frame, and looped. Short beats complete: aim for target_seconds, and 12-22 s is usually right (never under min_seconds); longer only if every sentence is a new reason to stay. Start at the beginning of that sentence or action, as late as a stranger can still follow. Greetings, "so", "wait", half thoughts and small talk before it go. If the payoff comes later than about 8 s, every sentence before it must earn its place: funny, tense, or needed to get it. Never show the payoff early as a teaser; that gives the joke away. The last words must finish their sentence: never end on "and", "so", "this is how it…". End right after the reaction has landed, while it's still strong, with no wind-down. If the last line happens to lead back into the first, end there, so it loops; don't force it. End BEFORE the next part begins ("All right…", "Okay, now…", a new task). Never start or end mid-sentence or mid-action: use the SPEECH PAUSES list. Go through the LONG SILENCES list one by one: keep one only if you see something happen in it (a look, a laugh, the action itself, tension before the payoff), otherwise cut it. Cut dead air (nobody talking, nothing happening, over ~0.8 s), explanations nobody needs and repeats as jump cuts, never through a sentence, never through the build-up to the payoff. Stay within the campaign's min/max seconds: too long = trim the setup or dead air, NEVER the payoff or reaction. If the whole moment can't fit, post: false.
 
 5. SHOOT (shots). Cover every kept second. Views:
    - wide: the whole frame with blurred bars. For two people, big movement, or anything spread across the frame.
@@ -181,13 +181,13 @@ Work in this order.
    - screen_pip: the screen fills the frame with the webcam small near the top. The screen matters most, the face a little.
    - cam_only: just the webcam box, big. The face matters, the screen doesn't.
    - detail: one part of the frame blown up (a chat message, a post, a score, an object): give box.
-   split, screen_pip and cam_only need a webcam box (see webcam_found). Change view when the thing to look at changes, usually at a sentence end or on the event itself; a shot lasts at least 1.5 s. Don't change view for variety. Many good clips are one shot.
+   split, screen_pip and cam_only need a webcam box (see webcam_found). Change view when the thing to look at changes, usually at a sentence end or on the event itself; a shot lasts at least 1.5 s. Don't change view at random, but don't sit on one unchanged picture either: viewers leave most between second 4 and 10, so something new should be seen or heard every 3-5 s there (a jump cut, another view, a punch-in, a new thing said). Slow push-ins and a slightly closer picture after every other jump cut are added by the machine; don't plan them.
    x and focus: look at the actual frame. Give the real position of the person or action at that time. Who to follow is the person the clip is about.
 
-6. PUNCH-INS (zooms, 0-3). Only on a beat you can name; target "face" or "game". 0 is normal. Never to add motion.
+6. PUNCH-INS (zooms, 0-5, at least 3 s apart). On the word or event that lands: the odd claim, the turn, the punchline, the look after it. Most talking clips have 2-4 such beats; name each one. Target "face" or "game".
 
 7. WORDS.
-   - hook: what makes someone stay, true to what the clip shows (never promise what isn't in it). Sound like a person talking, not a template. "" if the first second already hooks. Use the pronoun given. No emoji. Never mock the streamer or show them negatively.
+   - hook: it stands on the first frame, and a stranger must know in one second what this is about and want the answer. Name the specific thing and leave the outcome open. Weak, because they fit any clip or explain nothing: "He did not see that coming", "Wait for it", "I got wet lip". Better: "He swears this chicken is fake", "Asking my ex to rate my cooking". Don't give the punchline away, don't just repeat the first caption, no name a stranger wouldn't know unless the brief asks. True to what the clip shows (never promise what isn't in it). Sound like a person talking, not a template. "" if the first second already hooks. Use the pronoun given. No emoji. Never mock the streamer or show them negatively.
    - caption_style: fit the voice. pop_yellow: energetic all-round. punch_red: shock, anger, chaos. outline_white: bright gameplay. karaoke_box: busy backgrounds. clean_white: calm stories, reading, sincere talk. one_word: shouting or very fast punchlines. If two fit, take the one not used recently.
    - captions per shot: move them off faces, off text being read, off the action.
    - caption_fixes: correct names, slang and misheard words you clearly heard. Nonsense captions make the clip look cheap. Don't censor or rewrite what was said.
@@ -261,13 +261,14 @@ CHECK_SYSTEM = """You are the editing manager checking a finished vertical Short
 - Is the person or thing the clip is about fully in view at every moment? A face cut by the edge, an empty part of a room, the action out of frame = serious.
 - Does the view show the right thing at the right time (screen while the screen matters, face while the reaction matters)?
 - Opening: would a stranger stay after the first 2 seconds? Silence, warm-up talk or half a thought there = serious, if a better start exists in this edit.
+- Hook text: does a stranger understand it at once and want to know more? One that fits any clip, or that gives the ending away = serious.
 - Middle: is there a stretch of over 2 seconds where nobody talks and nothing happens, or talk that adds nothing? Name its start and end. A laugh, a look or the action itself is not a dead stretch.
 - Ending: does the last sentence finish, and does it stop soon after the payoff's reaction? Cut off mid-sentence, or dragging on = serious.
 - Does it start and end cleanly (no half sentences, no run-on into the next topic, payoff and reaction both in)?
 - Does the hook say what really happens in it? Name the second where it happens; if there is none, that is serious.
 - Do captions match the words, and do they cover a face or text that's being read?
 - Do mouth and voice match? Is any cut confusing?
-Blurred bars above and below the picture, the red hook box and changes of view are intended: never list them. Only list what you actually see or hear. Taste is not a problem. An empty list is a good answer. Times are seconds in the video you're given."""
+Blurred bars above and below the picture, the hook text (boxed or outlined), slow push-ins, captions in a second colour for a second person and changes of view are intended: never list them. Only list what you actually see or hear. Taste is not a problem. An empty list is a good answer. Times are seconds in the video you're given."""
 
 
 # ----------------------------------------------------------------------------- video

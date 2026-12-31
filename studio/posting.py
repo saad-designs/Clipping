@@ -215,6 +215,11 @@ class Poster:
     def held(self, r: dict, camp: dict, locked: set[str]) -> bool:
         return bool(locked) and (submit.page_of(camp, r["platform"]) or ("", ""))[1] in locked
 
+    def score(self, cid: int) -> int:
+        """1-10: what the director gave the finished edit, or the plan if it wasn't checked."""
+        plan = (self.store.clip(cid) or {}).get("plan") or {}
+        return int((plan.get("check") or {}).get("score") or plan.get("quality") or 5)
+
     def next_up(self, now: float, svcs: dict) -> tuple[dict, float] | None:
         """The next clip to hand over and the time it goes out, or None if nothing fits in the next 12 h."""
         s = self.store.settings()
@@ -240,6 +245,7 @@ class Poster:
             used.setdefault(g["account"], []).append(max(g["due"], g["posted_at"] or 0))
             if g["status"] != "posted":
                 waiting[g["account"]] = waiting.get(g["account"], 0) + 1
+        best = {r["clip_id"]: self.score(r["clip_id"]) for r in rows}
         ahead = SOON if any(submit_minutes(camps[r["campaign"]]) for r in rows) else AHEAD
         slot = now + LEAD
         while slot <= now + ahead:
@@ -250,9 +256,9 @@ class Poster:
             fits = [r for r in rows if hours_ok(camps[r["campaign"]], slot)
                     and waiting.get(r["account"], 0) < svcs[accounts[r["account"]]["service"]].max_waiting
                     and sum(1 for d in used.get(r["account"], []) if abs(slot - d) < DAY) < most(r)]
-            if fits:            # the account that has waited longest goes next; a campaign that ends soon first, then its oldest clip
+            if fits:            # the account that has waited longest goes next; a campaign that ends soon first, then its best clip: an account's first posts of the day get the views
                 return min(fits, key=lambda r: (max(used.get(r["account"], [0])), not camps[r["campaign"]].get("post_first"),
-                                                r["created"], r["clip_id"], r["id"])), slot
+                                                -best[r["clip_id"]], r["created"], r["clip_id"], r["id"])), slot
             slot += 300
         return None
 

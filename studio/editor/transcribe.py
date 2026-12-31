@@ -13,6 +13,7 @@ class Word:
     start: float
     end: float
     text: str
+    who: str = ""         # "guest" = someone other than the streamer: captions get their own colour
 
 
 def available() -> bool:

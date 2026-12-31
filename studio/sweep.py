@@ -211,6 +211,10 @@ def twitch_vods(login: str, since: float) -> tuple[list[dict], list[dict]]:
     return vods, clips
 
 
+class YouTubeBlocked(RuntimeError):
+    """YouTube wants a sign-in before it hands out videos. Goes away by itself, usually within a day."""
+
+
 def _youtube_v(full: dict) -> dict:
     return {"id": full["id"], "title": full.get("title") or "", "duration": float(full.get("duration") or 0),
             "created": float(full.get("timestamp") or 0), "url": f"https://www.youtube.com/watch?v={full['id']}",
@@ -230,6 +234,9 @@ def of_show(show: str, full: dict) -> bool:
     """Is this video an episode of the show? Its name is in the title or opens the description (further
     down, channels link to their other shows)."""
     return not show or show.lower() in f"{full.get('title') or ''}\n{(full.get('description') or '')[:300]}".lower()
+
+
+_yt_ended: dict[str, float] = {}      # video -> when it ended. Asking for every old video at every check gets this PC blocked
 
 
 def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: str = "", show: str = "") -> list[dict]:
@@ -254,15 +261,20 @@ def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: s
     out = []
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as y:
         for e in entries:
-            if seen and f"youtube:{e['id']}:{campaign}" in seen:
+            if seen and f"youtube:{e['id']}:{campaign}" in seen or 0 < _yt_ended.get(e["id"], 0) <= since:
                 continue
             try:
                 full = y.extract_info(f"https://www.youtube.com/watch?v={e['id']}", download=False)
             except Exception as err:
+                if "not a bot" in str(err):       # every other video would be refused too: stop, and don't count this as checked
+                    raise YouTubeBlocked("YouTube is refusing this PC's downloads for now (its \"not a bot\" check). "
+                                         "Loose Cut tries again at the next check") from err
                 log.info("youtube %s: %s", e["id"], str(err)[:120])
                 continue
             created = float(full.get("timestamp") or 0)
-            if (created and ended(created, float(full.get("duration") or 0)) <= since) or not of_show(show, full):
+            if created:
+                _yt_ended[e["id"]] = ended(created, float(full.get("duration") or 0))
+            if (created and _yt_ended[e["id"]] <= since) or not of_show(show, full):
                 continue
             v = _youtube_v({**full, "id": e["id"]})
             out.append({**v, "title": v["title"] or e.get("title", ""), "duration": v["duration"] or float(e.get("duration") or 0)})
@@ -344,6 +356,19 @@ def _audio_scores(platform: str, v: dict, workdir: Path) -> list:
     return vod.score_without_chat(loud, [], v["duration"] or (loud[-1][0] if loud else 0))
 
 
+YT_PIECES = 6            # 20-minute pieces watched of a long YouTube stream: six hours would eat a day of free quota
+
+
+def youtube_pieces(parts: list, v: dict, most: int) -> list:
+    """The most replayed pieces; without that signal, pieces spread evenly over the stream."""
+    if len(parts) <= most:
+        return parts
+    heat = [((a + b) / 2, value) for a, b, value in v.get("heatmap") or []]
+    if heat:
+        return fullcam.best_pieces(parts, heat, [], most)
+    return [parts[int((i + 0.5) * len(parts) / most)] for i in range(most)]
+
+
 def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, top: int,
                   allowed, on_status, avoid: tuple = (), min_score: int | None = None) -> tuple[list[dict], list]:
     """The director watches the (game) parts of the stream and picks the moments itself."""
@@ -359,7 +384,8 @@ def scout_moments(store, key: str, ch: dict, camp: dict, v: dict, clips: list, t
         pieces = fullcam.best_pieces(parts, fullcam.chat_speed(v["id"], parts), mine, fullcam.MAX_PIECES * (2 if avoid else 1))     # "find more" looks further
         found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status, pieces)
     else:
-        found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status)
+        pieces = youtube_pieces(scan.chunks(ranges), v, YT_PIECES * (2 if avoid else 1)) if ch["platform"] == "youtube" else None
+        found = scan.scan_vod(store, key, v, ranges, camp, ch["login"], chat, clips, on_status, pieces)
     far = lambda at: all(abs(at - x) > AVOID for x in avoid)       # not a moment that's already a clip
     floor = scan.MIN_SCORE if min_score is None else min_score
     good = sorted((m for m in found if m["score"] >= floor and far(m["at"])), key=lambda m: -m["score"])[:top]
@@ -520,7 +546,9 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
             result["errors"].append(f"{camp['name']}: {type(e).__name__}: {str(e)[:200]}")
         for ch in camp["channels"]:
             key = f"{ch['platform']}:{ch['login']}"
-            since = max(store.last_sweep(key), time.time() - max_age_days * 86400)
+            since = time.time() - max_age_days * 86400
+            if ch["platform"] != "youtube":     # YouTube sometimes refuses for a day: look at the whole window, finished ones are in `seen`
+                since = max(store.last_sweep(key), since)
             try:
                 on_status(f"checking {key} for finished streams")
                 vods, clips = list_vods({**ch, "show": camp.get("show")}, since, seen, camp["name"])

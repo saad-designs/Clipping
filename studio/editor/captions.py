@@ -35,6 +35,16 @@ PRESETS.update({
 })
 DEFAULT_PRESET = "pop_yellow"
 
+# How the hook looks. Every clip had the same red box, so a feed of them looked like one template.
+HOOK_LOOKS: dict[str, dict] = {
+    "brand_box": {},                                                            # white on the campaign's colour
+    "white_box": {"color": "#101010", "box": "#FFFFFF"},
+    "black_box": {"color": "#FFE14A", "box": "#101010"},
+    "outline":   {"color": "#FFFFFF", "box": None, "size": 1.18},               # no box: big outlined letters
+}
+GUEST = {"#4DE3FF": "#FFB86B"}          # the other person's caption colour, away from the preset's own colour
+GUEST_DEFAULT = "#7FE0FF"
+
 
 def _ass_color(hex_rgb: str, alpha: str = "00") -> str:
     h = hex_rgb.lstrip("#")
@@ -73,7 +83,7 @@ def chunk(words: list[Word], per_line: int, max_chars: int = 16) -> list[list[Wo
     out, cur = [], []
     for w in words:
         width = len(" ".join(x.text for x in cur + [w]))
-        if cur and (len(cur) >= per_line or width > max_chars or w.start - cur[-1].end > 0.6
+        if cur and (w.who != cur[-1].who or len(cur) >= per_line or width > max_chars or w.start - cur[-1].end > 0.6
                     or re.search(r"[.!?]$", cur[-1].text)):
             out.append(cur)
             cur = []
@@ -112,13 +122,19 @@ def build_ass(words: list[Word], clip_start: float, clip_end: float, style: dict
             if len(phrase.split()) == 1 or _norm(e) not in FILLER}
     length = clip_end - clip_start
 
-    words = [Word(w.start - clip_start, w.end - clip_start, w.text) for w in words
+    words = [Word(w.start - clip_start, w.end - clip_start, w.text, w.who) for w in words
              if w.end > clip_start and w.start < clip_end]
 
     border_style = 3 if p["box"] else 1
     back = _ass_color("#000000", p.get("box_alpha", "80")) if p["box"] else _ass_color("#000000", "60")
-    hook_color = (hook or {}).get("color") or "#FFFFFF"
-    hook_box = (hook or {}).get("box_color") or "#E8202A"
+    look = HOOK_LOOKS.get((hook or {}).get("look") or "", {})
+    hook_color = look.get("color") or (hook or {}).get("color") or "#FFFFFF"
+    hook_box = look.get("box") or (hook or {}).get("box_color") or "#E8202A"
+    cta_box = (hook or {}).get("box_color") or "#E8202A"
+    hook_size = int(hook_size * look.get("size", 1))
+    # style fields: outline colour, shadow colour, border style, outline width, shadow
+    hook_edge = (_ass_color("#000000"), _ass_color("#000000", "50"), 1, 11, 5) if "box" in look and not look["box"] \
+        else (_ass_color(hook_box), _ass_color(hook_box), 3, 22, 0)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -129,7 +145,8 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{font},{size},{_ass_color(p["text"])},{_ass_color(p["text"])},{_ass_color(p["outline"])},{back},-1,0,0,0,100,100,1,0,{border_style},{p["outline_w"]},{p["shadow"]},5,60,60,0,1
-Style: Hook,{font},{int(hook_size * 0.82)},{_ass_color(hook_color)},{_ass_color(hook_color)},{_ass_color(hook_box)},{_ass_color(hook_box)},-1,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Hook,{font},{int(hook_size * 0.82)},{_ass_color(hook_color)},{_ass_color(hook_color)},{hook_edge[0]},{hook_edge[1]},-1,0,0,0,100,100,1,0,{hook_edge[2]},{hook_edge[3]},{hook_edge[4]},5,70,70,0,1
+Style: Cta,{font},{int(size0 * 0.62)},&H00FFFFFF,&H00FFFFFF,{_ass_color(cta_box)},{_ass_color(cta_box)},-1,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
 Style: Note,{font},{int(size0 * 0.6)},&H00101010,&H00101010,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,1,0,3,18,0,5,90,90,0,1
 
 [Events]
@@ -138,20 +155,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines = []
     cx = width // 2
 
-    # hook title: pops in, holds, fades out
+    # hook title: full size from the very first frame (that frame is what a scrolling thumb sees), then a small bounce
     if hook and hook.get("text"):
         secs = min(float(hook.get("seconds", 2.5)), max(length - 0.5, 0.5))
         hy = hook_y if hook_y is not None else int(height * 0.16)
         text = _clean(hook["text"].upper())
-        anim = r"{\an5\pos(%d,%d)\fscx60\fscy60\t(0,140,\fscx108\fscy108)\t(140,240,\fscx100\fscy100)\fad(0,220)}" % (cx, hy)
+        anim = r"{\an5\pos(%d,%d)\t(0,110,\fscx107\fscy107)\t(110,230,\fscx100\fscy100)\fad(0,220)}" % (cx, hy)
         lines.append(f"Dialogue: 1,{_ts(0)},{_ts(secs)},Hook,,0,0,0,,{anim}{text}")
 
     if cta and cta.get("text"):
         secs = float(cta.get("seconds", 2.5))
         cy = hook_y if hook_y is not None else int(height * 0.16)
         size_cta = int(size0 * 0.62)
-        anim = r"{\an5\pos(%d,%d)\fs%d\3c%s\4c%s\fad(180,0)}" % (cx, cy, size_cta, box := _ass_color(cta.get("box_color") or hook_box) + "&", box)
-        lines.append(f"Dialogue: 1,{_ts(length - secs)},{_ts(length)},Hook,,0,0,0,,{anim}{_clean(cta['text'])}")
+        anim = r"{\an5\pos(%d,%d)\fs%d\3c%s\4c%s\fad(180,0)}" % (cx, cy, size_cta, box := _ass_color(cta.get("box_color") or cta_box) + "&", box)
+        lines.append(f"Dialogue: 1,{_ts(length - secs)},{_ts(length)},Cta,,0,0,0,,{anim}{_clean(cta['text'])}")
 
     for n in notes or []:
         if cta and cta.get("text") and n["end"] > length - float(cta.get("seconds", 2.5)) and n.get("spot") == "top":
@@ -164,9 +181,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     groups = chunk(words, int(p.get("per_line") or style.get("words_per_line", 3)), max_chars)
     active, emph_c, base = _ass_color(p["active"]), _ass_color(p["emph"]), _ass_color(p["text"])
     pop = int(p["pop"] * 100)
+    guest = _ass_color(GUEST.get(p["active"], GUEST_DEFAULT))
     for gi, group in enumerate(groups):
         next_start = groups[gi + 1][0].start if gi + 1 < len(groups) else length
         texts = [_clean(w.text.upper() if upper else w.text) for w in group]
+        base = guest if group[0].who == "guest" else _ass_color(p["text"])
         for i, w in enumerate(group):
             start = w.start
             # last word lingers a moment, but never overlaps the next line
@@ -185,6 +204,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     parts.append(r"{\c%s}%s{\c%s}" % (emph_c + "&", t, base + "&"))
                 else:
                     parts.append(t)
-            pos = r"{\an5\pos(%d,%d)}" % (cx, y_at(group[0].start))
+            pos = r"{\an5\pos(%d,%d)\c%s}" % (cx, y_at(group[0].start), base + "&")
             lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{pos}{' '.join(parts)}")
     return header + "\n".join(lines) + "\n"

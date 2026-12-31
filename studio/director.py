@@ -21,7 +21,7 @@ import subprocess
 
 from studio import footage, postcopy
 from studio.editor import shots as shots_mod
-from studio.editor.captions import PRESETS
+from studio.editor.captions import HOOK_LOOKS, PRESETS
 from studio.editor.render import SFX
 from studio.editor.transcribe import Word
 
@@ -304,7 +304,7 @@ def validate(raw: dict, ctx: dict) -> dict:
                 item["why"] = str(z["why"])[:200]
             zooms.append(item)
     # a punch-in on a wide or detail view only crops off what the view is there to show
-    zooms = [z for z in zooms if not any(s["from"] <= z["at"] <= s["to"] and s["layout"] in ("blur_fit", "detail") for s in shots)][:3]
+    zooms = [z for z in zooms if not any(s["from"] <= z["at"] <= s["to"] and s["layout"] in ("blur_fit", "detail") for s in shots)][:5]
     fixes = [{"at": _num(f.get("at"), -1), "heard": str(f.get("heard") or ""), "correct": str(f.get("correct") or "").strip()}
              for f in raw.get("_caption_fixes") or [] if isinstance(f, dict) and f.get("heard") and str(f.get("correct") or "").strip()
              and str(f["correct"]).strip().lower() != str(f["heard"]).strip().lower()][:40]
@@ -345,7 +345,10 @@ def validate(raw: dict, ctx: dict) -> dict:
     return {
         "keep": [round(start, 2), round(end, 2)], "layout": layout, "game_x": min(max(_num(raw.get("game_x"), 0.5), 0), 1),
         "facecam": fc, "hook": {"text": hook_text, "seconds": min(max(_num(raw.get("hook_seconds"), 2.5), 1.0), 4.0),
-                                "box_color": c.get("brand_color") or "#E8202A"} if hook_text else None,
+                                "box_color": c.get("brand_color") or "#E8202A",
+                                "look": hook_look(hook_text, c)} if hook_text else None,
+        # slow push-in and reframing at jump cuts: not on sports reels or shows, which have their own camera work
+        "motion": not footage.is_footage(ctx.get("channel")) and not c.get("show"), "polish": True,
         "caption_style": style, "emphasis_words": [str(w) for w in raw.get("emphasis_words") or []][:4],
         "zooms": zooms, "sfx": sfx, "logo": logo,
         "cta": {"text": used, "seconds": 2.5, "box_color": c.get("brand_color")} if used and c.get("cta_on_clip") else None,
@@ -363,6 +366,13 @@ def validate(raw: dict, ctx: dict) -> dict:
         "watched": raw.get("_watched") or None, "story": raw.get("_story") or None,
         "hook_why": raw.get("_hook_why") or "", "layout_why": raw.get("_layout_why") or "",
     }
+
+
+def hook_look(text: str, camp: dict) -> str:
+    """Clips take turns with the looks. A campaign that set its own colour keeps it."""
+    if (camp.get("brand_color") or "#E8202A").upper() != "#E8202A":
+        return "brand_box"
+    return list(HOOK_LOOKS)[sum(map(ord, text)) % len(HOOK_LOOKS)]
 
 
 def cta_options(cta: str | None) -> list[str]:
@@ -555,9 +565,9 @@ def streamer_words(words: list[Word], plan: dict) -> list[Word]:
     words = fix_words(words, plan.get("caption_fixes"))
     other = [(float(s["from"]), float(s["to"])) for s in plan.get("speech") or []
              if s.get("who") in ("game", "other") and "from" in s and "to" in s]
-    if not other:
-        return words
-    return [w for w in words if not any(a <= (w.start + w.end) / 2 <= b for a, b in other)]
+    guest = [(float(s["from"]), float(s["to"])) for s in plan.get("speech") or [] if s.get("who") == "guest" and "from" in s and "to" in s]
+    hit = lambda w, parts: any(a <= (w.start + w.end) / 2 <= b for a, b in parts)
+    return [Word(w.start, w.end, w.text, "guest" if hit(w, guest) else "") for w in words if not hit(w, other)]
 
 
 def check_names(plan: dict, words: list[Word], roster: dict) -> dict:

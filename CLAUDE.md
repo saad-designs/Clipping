@@ -293,6 +293,7 @@ ClipHaus' "NBA FRANCE" campaign (client Prime Video Sport France) hands out clip
 - Campaign `language` ("fr"): forces the transcription language and everything the director writes. Captions in other languages than English use whisper large-v3-turbo if it's on the PC (1.6 GB, download by hand: `transcribe.best_model`), otherwise small, which mangles names.
 - Campaign `cta` is now always put in the caption (several separated by `|`, varied per clip); `cta_on_clip` shows it over the last 2.5 seconds.
 - **Paused Dec 31 (the user's word):** since the evening of Dec 30 the page answers "isn't taking clips right now". `active` and `auto_submit` are off; to resume, switch both back on.
+- **Dec 31 (the user's word):** all 16 clips and all 31 posts (12 Instagram, 12 TikTok, 7 YouTube) deleted. The campaign's settings are kept.
 - Campaign rules that software can't meet: half of each post's views must come from France, and each post needs 2,000 views.
 
 ## 9i. "The streamer must fill the frame": YourRAGE (Dec 23)
@@ -352,6 +353,25 @@ Third platform: **Vyro** (app.vyro.com, the user is signed in in Chrome). A post
 - Both: hand-made locked plans, composed videos in `studio_data/uploads/tastebuds` and `patridge`, footage streamed from Frame.io into `studio_data/footage/`. A normal Re-edit would hand the composed video to Gemini. No accounts picked. `lock_plan` is cleared after every render: set it to 1 again before queueing such a clip.
 - **Paused Dec 29 (the user's word: no Vyro campaign takes clips now):** both campaigns have `active` and `auto_submit` off. Pausing alone doesn't stop link hand-in, `submit.py` only looks at `auto_submit`. To resume, switch both back on. Vyro also refuses a second link from a new account until one post is approved (seen on #198-#202).
 - Campaign field `post_first`: its clips go ahead of the other campaigns' waiting posts. On for Tastebuds and Pat Ridge.
+
+## 9p. Why nothing got views, and the new editing style (Dec 31)
+Measured on loose.cut's own numbers:
+- **Bursts kill reach.** On TikTok and YouTube the first 3-5 posts after a break get views (TikTok 66-536, YouTube 389-905), the rest of the same burst gets 0-8. Dec 25: about 25 TikToks in 3.5 hours, all after the fifth at 0-4.
+- **Swiping.** YouTube: 27% stayed, 73% swiped away; those who stay leave most between second 4 and 10. Best clip: #142, 17 s, odd from the first frame, loops: 40% stayed, 186% watched.
+- TikTok has marked three posts as violations (Dec 25-28), which may also hold the account back.
+Changed (sources: six YouTube tutorials on clipping, plus our numbers):
+- Hook: full size from the first frame (it used to grow from 60%), four looks that take turns (`captions.HOOK_LOOKS`; a campaign's own colour keeps its box). Old plans without `look` render as before.
+- Plan fields `motion` (slow push-in, and every second piece after a jump cut 7% closer: `render.motion_expr`; only views of a person, not reels or shows) and `polish` (a little contrast, colour, sharpening).
+- A second person (`speech` who = guest) gets a caption colour of their own. Faces are tracked 5 times a second.
+- Director: 12-22 s usually, payoff within about 8 s, 2-4 punch-ins on named beats, dead air over 0.8 s cut, hooks that name the specific thing. Scout: a slow start scores 6 at most. Default target 22 s.
+- Posting: the best-scored clip goes first, not the oldest (`Poster.score`).
+- Not done: background music and sound effects (no licensed ones here yet).
+
+## 9q. Hamzah (Dec 31)
+Reach's "$8,500 Hamzah Clipping Campaign" on Content Rewards (joined by the user): $1 per 1,000 views, a clip needs 10,000 views to pay, at most $500 per clip. No betting or anything haram in the brief or his titles; it's political (Palestine), so cuts must never change what someone said.
+- Source: YouTube `hamzahsaadah` (IRL event streams of Dec 26-29, 1-6 hours). Long YouTube streams: at most 6 pieces of 20 minutes are watched (`sweep.youtube_pieces`), 12 for "Find more clips".
+- No accounts picked, `auto_submit` off: the user's call. The brief advises an account of its own and turns down accounts of a vastly different niche.
+- **YouTube refused this PC's downloads on Dec 31** ("confirm you're not a bot"), so no clips yet. Don't work around it. A refused check no longer counts as done (`YouTubeBlocked`), and old videos are looked up once, not at every check. Streams older than `sweep_days` need "Find more clips" (14 days).
 
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
 **On hold since Dec 24:** Modal declined both of the user's cards, so Loose Cut stays on this PC.

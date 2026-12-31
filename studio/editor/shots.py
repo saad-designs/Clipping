@@ -21,6 +21,7 @@ TO_LAYOUT = {"wide": "blur_fit", "person": "follow", "person_full": "fill", "scr
              "screen_pip": "pip", "cam_only": "cam_only", "detail": "detail"}
 NEEDS_CAM = {"facecam_split", "pip", "cam_only"}
 FOLLOWS = {"follow", "fill", "cam_only"}
+TRACK_FPS = 5.0         # once a second was too slow for someone who moves: half a face at the start of a clip
 SPOTS = {"top": 0.20, "middle": 0.50, "low": 0.74}
 MIN_SHOT = 1.2          # shorter looks like a glitch
 
@@ -133,7 +134,7 @@ def track(src: Path, plan: dict) -> list[dict]:
         pts = []
         if s["layout"] != "cam_only":
             try:
-                pts = snap(faces_at(src, s["from"], s["to"] - s["from"]), guess)
+                pts = glide(snap(faces_at(src, s["from"], s["to"] - s["from"], TRACK_FPS), guess))
             except Exception as e:          # no face detector: keep the director's own positions
                 log.warning("face tracking failed: %s", e)
         if not pts:

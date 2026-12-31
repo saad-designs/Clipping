@@ -30,7 +30,7 @@ CAMPAIGN_DEFAULTS = {
     "footage": [],                       # links to highlight reels the campaign supplies (studio/footage.py)
     "language": "",                      # language of the footage, hooks and captions ("fr"); "" = find out per clip
     "cta_on_clip": False,                # show the call to action at the end of the clip too
-    "min_seconds": 15, "max_seconds": 60, "target_seconds": 32, "required_text": [], "cta": "", "banned": "",
+    "min_seconds": 15, "max_seconds": 60, "target_seconds": 22, "required_text": [], "cta": "", "banned": "",
     "layout": None, "caption_style": None, "hook": True, "brand_color": "#E8202A",
     "clips_per_stream": 5,
     "platform_tags": {},                 # {"instagram": "@x", "youtube": "@y", "tiktok": "@z"}: first line, per platform
