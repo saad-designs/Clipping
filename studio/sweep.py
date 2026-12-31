@@ -212,7 +212,9 @@ def twitch_vods(login: str, since: float) -> tuple[list[dict], list[dict]]:
 
 
 class YouTubeBlocked(RuntimeError):
-    """YouTube wants a sign-in before it hands out videos. Goes away by itself, usually within a day."""
+    """YouTube wants a sign-in before it hands out videos. Goes away by itself, usually within a day.
+    `found`: the videos it did answer for before refusing."""
+    found: list = []
 
 
 def _youtube_v(full: dict) -> dict:
@@ -237,6 +239,7 @@ def of_show(show: str, full: dict) -> bool:
 
 
 _yt_ended: dict[str, float] = {}      # video -> when it ended. Asking for every old video at every check gets this PC blocked
+_yt_known: dict[str, dict] = {}       # video -> its details, so a check that was refused halfway goes on where it stopped
 
 
 def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: str = "", show: str = "") -> list[dict]:
@@ -245,7 +248,7 @@ def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: s
     for its real upload time and its "most replayed" heatmap (a viewer signal for the scout)."""
     import yt_dlp
     base = f"https://www.youtube.com/channel/{handle}" if handle.startswith("UC") else f"https://www.youtube.com/@{handle.lstrip('@')}"
-    entries, ids = [], set()
+    entries, ids, listed, problem = [], set(), 0, ""
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
                            "playlistend": 40 if show and since < time.time() - 10 * 86400 else 10}) as y:
         for tab in ("/videos", "/streams"):
@@ -253,24 +256,34 @@ def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: s
                 info = y.extract_info(base + tab, download=False)
             except Exception as e:          # a channel without a streams (or videos) tab
                 log.info("youtube %s%s: %s", handle, tab, str(e)[:120])
+                problem = str(e)[:150]
                 continue
+            listed += 1
             for e in info.get("entries") or []:
                 if e.get("id") and e["id"] not in ids and e.get("live_status") not in ("is_live", "is_upcoming"):
                     ids.add(e["id"])
                     entries.append(e)
-    out = []
+    if not listed:          # no internet, or YouTube didn't answer: that isn't "nothing new"
+        raise RuntimeError(f"couldn't read the channel's videos on YouTube ({problem})")
+    out, answered, failed = [], 0, ""
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as y:
         for e in entries:
             if seen and f"youtube:{e['id']}:{campaign}" in seen or 0 < _yt_ended.get(e["id"], 0) <= since:
                 continue
+            full = _yt_known.get(e["id"])
             try:
-                full = y.extract_info(f"https://www.youtube.com/watch?v={e['id']}", download=False)
+                full = full or y.extract_info(f"https://www.youtube.com/watch?v={e['id']}", download=False)
             except Exception as err:
                 if "not a bot" in str(err):       # every other video would be refused too: stop, and don't count this as checked
-                    raise YouTubeBlocked("YouTube is refusing this PC's downloads for now (its \"not a bot\" check). "
-                                         "Loose Cut tries again at the next check") from err
+                    blocked = YouTubeBlocked("YouTube is refusing this PC's downloads for now (its \"not a bot\" check). "
+                                             "Loose Cut tries again at the next check")
+                    blocked.found = out
+                    raise blocked from err
                 log.info("youtube %s: %s", e["id"], str(err)[:120])
+                failed = str(err)[:150]
                 continue
+            answered += 1
+            _yt_known[e["id"]] = {k: full.get(k) for k in ("id", "title", "description", "duration", "timestamp", "heatmap")}
             created = float(full.get("timestamp") or 0)
             if created:
                 _yt_ended[e["id"]] = ended(created, float(full.get("duration") or 0))
@@ -278,6 +291,8 @@ def youtube_vods(handle: str, since: float, seen: set | None = None, campaign: s
                 continue
             v = _youtube_v({**full, "id": e["id"]})
             out.append({**v, "title": v["title"] or e.get("title", ""), "duration": v["duration"] or float(e.get("duration") or 0)})
+    if failed and not answered:
+        raise RuntimeError(f"YouTube answered for none of the channel's videos ({failed})")
     return out
 
 
@@ -557,7 +572,11 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
                 since = max(min(since, last or 0), min(since, time.time() - YT_FIRST_DAYS * 86400))
             try:
                 on_status(f"checking {key} for finished streams")
-                vods, clips = list_vods({**ch, "show": camp.get("show")}, since, seen, camp["name"])
+                blocked = None
+                try:
+                    vods, clips = list_vods({**ch, "show": camp.get("show")}, since, seen, camp["name"])
+                except YouTubeBlocked as e:
+                    vods, clips, blocked = e.found, [], e
                 for v in vods:
                     vkey = f"{ch['platform']}:{v['id']}:{camp['name']}"
                     if vkey in seen:
@@ -570,6 +589,8 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
                         continue
                     store.mark_vod(vkey)
                     result["vods"] += 1
+                if blocked:
+                    raise blocked
                 store.set_last_sweep(key, time.time())
             except Exception as e:
                 log.exception("sweep failed for %s", key)
@@ -601,6 +622,7 @@ def more(store, campaign: str, want: int = 3, days: float = 14.0, on_status=lamb
             vods, clips = list_vods({**ch, "show": camp.get("show")}, time.time() - days * 86400, set(), camp["name"])
             found += [(v, ch, clips) for v in vods]
         except Exception as e:
+            found += [(v, ch, []) for v in getattr(e, "found", [])]
             result["errors"].append(f"{key}: {type(e).__name__}: {str(e)[:200]}")
     for v, ch, clips in sorted(found, key=lambda x: -(x[0].get("created") or 0)):
         if result["new_clips"] >= want:

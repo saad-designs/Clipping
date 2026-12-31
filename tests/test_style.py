@@ -151,5 +151,50 @@ def test_old_youtube_videos_are_looked_up_once(monkeypatch):
             return {"id": url[-4:], "title": "t", "duration": 100, "timestamp": 1000 if "old1" in url else 9000}
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Y)
     monkeypatch.setattr(sweep, "_yt_ended", {})
+    monkeypatch.setattr(sweep, "_yt_known", {})
     assert [[v["id"] for v in sweep.youtube_vods("h", 5000)] for _ in range(2)] == [["new1"]] * 2
-    assert asked == ["old1", "new1", "new1"]
+    assert asked == ["old1", "new1"]
+
+
+def test_a_youtube_check_that_got_no_answer_is_not_nothing_new(tmp_path, monkeypatch):
+    import time
+
+    import yt_dlp
+
+    from studio import sweep
+    from studio.store import Store
+    mode, asked = {"m": "offline"}, []
+
+    class Y:
+        def __init__(self, opts): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+        def extract_info(self, url, download=False):
+            if "/watch" not in url:
+                if mode["m"] == "offline":
+                    raise RuntimeError("no connection")
+                return {"entries": [{"id": "vid1"}, {"id": "vid2"}]}
+            asked.append(url[-4:])
+            if mode["m"] == "errors":
+                raise RuntimeError("timed out")
+            if mode["m"] == "halfway" and "vid2" in url:
+                raise RuntimeError("Sign in to confirm you\u2019re not a bot")
+            return {"id": url[-4:], "title": "t", "duration": 100, "timestamp": time.time() - 86400}
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Y)
+    monkeypatch.setattr(sweep, "_yt_ended", {})
+    monkeypatch.setattr(sweep, "_yt_known", {})
+    cut = []
+    monkeypatch.setattr(sweep, "clip_vod", lambda store, camp, ch, v, *a, **k: cut.append(v["id"]) or 1)
+    st = Store(tmp_path)
+    st.save_campaign({"name": "H", "channels": [{"platform": "youtube", "login": "h"}]})
+    for m in ("offline", "errors"):
+        mode["m"] = m
+        assert sweep.sweep(st)["errors"] and not st.last_sweep("youtube:h") and not cut
+    asked.clear()
+    mode["m"] = "halfway"                                       # what it did answer for gets clipped, and the check still isn't done
+    r = sweep.sweep(st)
+    assert (cut, r["new_clips"], bool(r["errors"]), st.last_sweep("youtube:h")) == (["vid1"], 1, True, 0)
+    mode["m"] = "fine"
+    assert not sweep.sweep(st)["errors"] and cut == ["vid1", "vid2"] and st.last_sweep("youtube:h")
+    assert asked == ["vid1", "vid2", "vid2"]
