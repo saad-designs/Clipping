@@ -107,6 +107,22 @@ def test_streams_youtube_refuses_are_tried_again(tmp_path, monkeypatch):
     assert len(Y.asked) == 1 and "refusing" in r["errors"][0] and not st.last_sweep("youtube:h")
 
 
+def test_youtube_check_reaches_back_to_the_last_one_that_worked(tmp_path, monkeypatch):
+    import time
+
+    from studio import sweep
+    from studio.store import Store
+    st, days = Store(tmp_path), []
+    st.save_campaign({"name": "H", "channels": [{"platform": "youtube", "login": "h"}]})
+    monkeypatch.setattr(sweep, "list_vods", lambda ch, since, *a: days.append(round((time.time() - since) / 86400, 1)) or ([], []))
+    sweep.sweep(st)                                             # never worked yet: streams from before the block still count
+    sweep.sweep(st)                                             # worked a moment ago: the normal 3 days
+    for ago in (6, 40):
+        st.set_last_sweep("youtube:h", time.time() - ago * 86400)
+        sweep.sweep(st)
+    assert days == [10, 3, 6, 10]
+
+
 def test_long_youtube_streams_are_watched_in_part():
     from studio import sweep
     parts = [(i * 1200.0, (i + 1) * 1200.0) for i in range(17)]

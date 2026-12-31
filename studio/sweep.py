@@ -524,6 +524,9 @@ def clip_vod(store, camp: dict, ch: dict, v: dict, clips: list, top: int, on_sta
     return n
 
 
+YT_FIRST_DAYS = 10
+
+
 def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
     """Check every streamer in active campaigns once. Returns {"new_clips", "vods", "errors"}."""
     result = {"new_clips": 0, "vods": 0, "errors": []}
@@ -547,8 +550,11 @@ def sweep(store, max_age_days: float = 3.0, on_status=lambda s: None) -> dict:
         for ch in camp["channels"]:
             key = f"{ch['platform']}:{ch['login']}"
             since = time.time() - max_age_days * 86400
-            if ch["platform"] != "youtube":     # YouTube sometimes refuses for a day: look at the whole window, finished ones are in `seen`
-                since = max(store.last_sweep(key), since)
+            last = store.last_sweep(key)
+            if ch["platform"] != "youtube":
+                since = max(last, since)
+            else:       # YouTube sometimes refuses for days: back to the last check that worked, or YT_FIRST_DAYS if none did. Finished ones are in `seen`
+                since = max(min(since, last or 0), min(since, time.time() - YT_FIRST_DAYS * 86400))
             try:
                 on_status(f"checking {key} for finished streams")
                 vods, clips = list_vods({**ch, "show": camp.get("show")}, since, seen, camp["name"])
