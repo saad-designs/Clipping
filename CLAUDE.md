@@ -371,7 +371,7 @@ Changed (sources: six YouTube tutorials on clipping, plus our numbers):
 ## 9q. Hamzah (Dec 31)
 Reach's "$8,500 Hamzah Clipping Campaign" on Content Rewards (joined by the user): $1 per 1,000 views, a clip needs 10,000 views to pay, at most $500 per clip. No betting or anything haram in the brief or his titles; it's political (Palestine), so cuts must never change what someone said.
 - Source: YouTube `hamzahsaadah` (IRL event streams of Dec 26-29, 1-6 hours). Long YouTube streams: at most 6 pieces of 20 minutes are watched (`sweep.youtube_pieces`), 12 for "Find more clips".
-- Posts on loose.cut on all three (the user's choice, Dec 31); `auto_submit` is off until the user says so. The brief advises an account of its own and turns down accounts of a vastly different niche.
+- Posts on loose.cut on all three (the user's choice, Dec 31); `auto_submit` is on (the user confirmed the rules, Dec 31). The brief advises an account of its own and turns down accounts of a vastly different niche.
 - **YouTube refused this PC's downloads on Dec 31** ("confirm you're not a bot"), so no clips yet. Don't work around it. A refused check no longer counts as done (`YouTubeBlocked`), and old videos are looked up once, not at every check. Streams older than `sweep_days` need "Find more clips" (14 days).
 
 ## 9j. Moving to Modal, so it runs with the PC off (on hold: not built)
