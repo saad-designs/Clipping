@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from studio import postcopy, submit
-from studio.post_services import PLATFORMS, Busy, PostError, services
+from studio.post_services import NAMES, PLATFORMS, Busy, PostError, services
 
 log = logging.getLogger("posting")
 
@@ -162,6 +162,8 @@ class Poster:
             except (Busy, PostError) as e:
                 errors.append(f"{svc.label}: {e}")
                 out += [a for a in old if a["service"] == name]
+        ids = [a["id"].split(":", 1)[1] for a in out]            # one login under two keys: its accounts count once
+        out = [a for i, a in enumerate(out) if ids[i] not in ids[:i]]
         self.store.save_settings({"posting_accounts": out, "posting_accounts_at": time.time()})
         return {"accounts": out, "errors": errors}
 
@@ -363,7 +365,7 @@ class Poster:
                     r = self.row(r["id"])
                     if not r or r["status"] != "sending":
                         continue
-                    if name == "zernio" and now - r["updated"] > 86000:       # its safe-to-repeat key is over
+                    if name.startswith("zernio") and now - r["updated"] > 86000:       # its safe-to-repeat key is over
                         self.update(r["id"], status="failed", error="Zernio never answered. Look on zernio.com whether it was posted before trying again")
                     else:
                         self._create(r, svc, recovering=True)
@@ -510,7 +512,7 @@ class Poster:
                               "missing": [p for p in want if not (c.get("accounts") or {}).get(p)],
                               "accounts": {p: (accounts.get(a) or {}).get("name") or "not connected" for p, a in (c.get("accounts") or {}).items() if p in want}})
         return {"on": bool(s.get("posting_on")), "every": s.get("post_every_minutes"), "per_day": s.get("post_per_account_day"),
-                "keys": {n: bool(s.get(f"{n}_api_key")) for n in ("buffer", "zernio")}, "accounts": list(accounts.values()),
+                "keys": {n: bool(s.get(f"{n}_api_key")) for n in NAMES}, "accounts": list(accounts.values()),
                 "accounts_at": s.get("posting_accounts_at"), "posts": out, "campaigns": setup, "status": self.status,
                 "submit_test": self.submitter.test, "addon_dir": str(Path(submit.__file__).parent / "chrome_extension"), "addon_version": submit.addon_version(),
                 "resting": [{"name": accounts[k]["name"], "platform": accounts[k]["platform"], "until": t}

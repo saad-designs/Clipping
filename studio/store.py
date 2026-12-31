@@ -19,7 +19,7 @@ SETTING_DEFAULTS = {
     "local_watcher": False, "local_token": "", "twitch_client_id": "", "twitch_client_secret": "",
     "max_recording": 3, "quality": "720p",
     # automatic posting (studio/posting.py)
-    "posting_on": False, "buffer_api_key": "", "zernio_api_key": "",
+    "posting_on": False, "buffer_api_key": "", "zernio_api_key": "", "buffer2_api_key": "", "zernio2_api_key": "",      # 2: a second login
     "account_pause": {},             # account -> when its daily limit is over
     "post_every_minutes": 30, "post_per_account_day": 15,      # one clip every N minutes over all accounts; most per account in 24 h
     "posting_accounts": [], "posting_accounts_at": 0,          # last answer from Buffer/Zernio

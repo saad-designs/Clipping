@@ -92,8 +92,10 @@ class Buffer:
     per_day = {"youtube": 2}         # free plan: posts per channel in 24 h (their help page, Dec 2026)
     API, UP = "https://api.buffer.com", "https://uploads.buffer.com/uploads"
 
-    def __init__(self, key: str):
+    def __init__(self, key: str, second: bool = False):
         self.h = {"Authorization": f"Bearer {key}"}
+        if second:
+            self.name, self.label = "buffer2", "Buffer (second login)"
 
     def _gql(self, query: str, variables: dict | None = None) -> dict:
         r = http("POST", self.API, self.h, {"query": query, "variables": variables or {}})
@@ -119,8 +121,8 @@ class Buffer:
                            else "Its queue is paused on Buffer" if c["isQueuePaused"]
                            else "Switch it to a Creator or Business account in Instagram: personal accounts can't be posted to"
                            if c["service"] == "instagram" and c["type"] == "profile" else "")
-                out.append({"id": f"buffer:{c['id']}", "platform": c["service"], "name": c["name"] or c.get("displayName") or "",
-                            "service": "buffer", "org": org["id"], "problem": problem})
+                out.append({"id": f"{self.name}:{c['id']}", "platform": c["service"], "name": c["name"] or c.get("displayName") or "",
+                            "service": self.name, "org": org["id"], "problem": problem})
         return out
 
     def upload(self, account: dict, path: Path) -> str:
@@ -204,8 +206,10 @@ class Zernio:
     API = "https://api.zernio.com/v2"
     POLL = 2
 
-    def __init__(self, key: str):
+    def __init__(self, key: str, second: bool = False):
         self.h = {"Authorization": f"Bearer {key}"}
+        if second:
+            self.name, self.label = "zernio2", "Zernio (second login)"
 
     def accounts(self) -> list[dict]:
         out, cursor = [], ""
@@ -216,8 +220,8 @@ class Zernio:
                     problem = ("Sign in again on Zernio" if a.get("needsReconnection") or a["status"] == "disconnected"
                                else "Parked on Zernio" if a["status"] == "parked"
                                else "The platform has restricted this account" if a.get("platformStatus") == "restricted" else "")
-                    out.append({"id": f"zernio:{a['id']}", "platform": a["platform"], "name": a.get("username") or a.get("displayName") or "",
-                                "service": "zernio", "problem": problem})
+                    out.append({"id": f"{self.name}:{a['id']}", "platform": a["platform"], "name": a.get("username") or a.get("displayName") or "",
+                                "service": self.name, "problem": problem})
             cursor = (r.get("pagination") or {}).get("nextCursor") or ""
             if not cursor:
                 return out
@@ -296,5 +300,14 @@ class Zernio:
         raise Busy("the video is still being removed from YouTube, try again in a minute")
 
 
+NAMES = ("buffer", "zernio", "buffer2", "zernio2")
+
+
 def services(settings: dict) -> dict:
-    return {c.name: c(settings[f"{c.name}_api_key"]) for c in (Buffer, Zernio) if settings.get(f"{c.name}_api_key")}
+    """Every login with a key. Each service can have a second one (`buffer2`, `zernio2`), used at the same time."""
+    out = {}
+    for name in NAMES:
+        key, first = settings.get(f"{name}_api_key"), settings.get(f"{name.rstrip('2')}_api_key")
+        if key and (name[-1] != "2" or key != first):          # the same key twice is one login
+            out[name] = (Buffer if name.startswith("buffer") else Zernio)(key, name[-1] == "2")
+    return out

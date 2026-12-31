@@ -427,6 +427,44 @@ class TakeBackTests(Base):
         self.assertEqual(c.post("/api/posting/on").status_code, 200)
 
 
+class TwoLoginTests(Base):
+    def test_both_logins_post_side_by_side(self):
+        second = Fake("zernio2")
+        accounts = ACCOUNTS + [{"id": "zernio2:tt9", "platform": "tiktok", "name": "hamzah", "service": "zernio2", "problem": ""}]
+        self.store.save_settings({"posting_accounts": accounts, "post_every_minutes": 5})
+        self.camp("Gabby", platforms=["tiktok"], accounts={"tiktok": "zernio:tt1"}, submit_minutes=0)
+        self.camp("Hamzah", platforms=["tiktok"], accounts={"tiktok": "zernio2:tt9"})
+        self.clip("Gabby"), self.clip("Hamzah")
+        with mock.patch.object(posting, "services", lambda s: {"zernio": self.zernio, "zernio2": second}):
+            self.p.tick()
+            rows = {r["campaign"]: r for r in self.p.rows()}
+            self.assertEqual(([m["channelId"] for m in self.zernio.made], [m["channelId"] for m in second.made]), (["tt1"], ["tt9"]))
+            second.answers["zernio2-1"] = {"state": "posted", "url": "https://t/9"}
+            self.p.check(rows["Hamzah"]["retry_at"] + 1, posting.services({}))
+            self.assertEqual({r["campaign"]: r["status"] for r in self.p.rows()}, {"Hamzah": "posted", "Gabby": "sent"})
+            self.p.take_back(rows["Gabby"]["clip_id"])
+            self.assertEqual((self.zernio.deleted, second.deleted), (["zernio-1"], []))
+
+    def test_keys(self):
+        svcs = ps.services({"buffer_api_key": "a", "zernio_api_key": "b", "buffer2_api_key": "a", "zernio2_api_key": "c"})
+        self.assertEqual({n: s.name for n, s in svcs.items()}, {"buffer": "buffer", "zernio": "zernio", "zernio2": "zernio2"})     # the same key twice is one login
+        self.assertEqual((svcs["zernio"].h["Authorization"], svcs["zernio2"].h["Authorization"]), ("Bearer b", "Bearer c"))
+        app = create_app(self.store, self.worker, start_worker=False)
+        c = TestClient(app, headers={"Authorization": "Bearer " + app.state.auth.new_token("t")})
+        c.put("/api/settings", json={"zernio2_api_key": "abcdefghijklmnopqrstu"})
+        shown = c.get("/api/settings").json()["zernio2_api_key"]
+        self.assertNotIn("hijkl", shown)
+        c.put("/api/settings", json={"zernio2_api_key": shown})          # the masked one coming back changes nothing
+        self.assertEqual(self.store.settings()["zernio2_api_key"], "abcdefghijklmnopqrstu")
+
+    def test_an_account_seen_by_two_keys_counts_once(self):
+        one, two = Fake("zernio"), Fake("zernio2")
+        one.accounts = lambda: [{**ACCOUNTS[1]}]
+        two.accounts = lambda: [{**ACCOUNTS[1], "id": "zernio2:tt1", "service": "zernio2"}, {**ACCOUNTS[1], "id": "zernio2:tt9", "service": "zernio2"}]
+        with mock.patch.object(posting, "services", lambda s: {"zernio": one, "zernio2": two}):
+            self.assertEqual([a["id"] for a in self.p.refresh_accounts()["accounts"]], ["zernio:tt1", "zernio2:tt9"])
+
+
 class TextTests(unittest.TestCase):
     def test_no_leftover_times(self):
         for a, b in (("A machine? [0:15]", "A machine?"), ("Better version? (71s)", "Better version?"), ("GTA (2026) at 3:15", "GTA (2026) at 3:15")):
@@ -546,6 +584,11 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(Server.seen[-1][2].get("Idempotency-Key") or Server.seen[-1][2].get("Idempotency-key"), "key1")
         st = z.status([{"service_id": "z1"}, {"service_id": "zz"}], {})
         self.assertEqual((st["z1"]["state"], st["z1"]["url"], st["zz"]["state"]), ("posted", None, "gone"))
+
+    def test_second_login_names_its_accounts(self):
+        b = ps.Buffer("k", True)
+        b.API = self.url + "/gql"
+        self.assertEqual([(a["id"], a["service"]) for a in b.accounts()], [("buffer2:c1", "buffer2"), ("buffer2:c2", "buffer2")])
 
     def test_zernio_youtube_is_uploaded_early(self):
         z = ps.Zernio("secret")
