@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Loose Cut link submitter",
-  "version": "1.4",
+  "version": "1.5",
   "description": "Hands in the links of clips Loose Cut posted to your Content Rewards, Clipster and Vyro campaigns.",
   "host_permissions": ["http://localhost:8790/*"],
   "background": { "service_worker": "background.js" },

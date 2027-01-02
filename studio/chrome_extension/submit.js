@@ -58,9 +58,16 @@
     const sure = await send({ type: "report", state: "pressing" });     // from here on it may have arrived
     if (!sure || sure.error) return;                                     // Loose Cut took the job back
     go.click();
-    const gone = await until(() => !form() || !shown(box), 45000);
+    const unread = () => /couldn.t read that from the platform/i.test(text(box));
+    await until(() => !form() || !shown(box) || unread(), 45000);
+    const gone = !form() || !shown(box);
     await sleep(1500);
     const news = [...words(document.body)].filter((w) => !before.has(w) && w.length > 3).join(" | ").slice(0, 300);
+    // the post is too new for them to read: Loose Cut tries again in a few minutes, in a new tab
+    if (!gone && unread()) {
+      await finish("failed", "We couldn't read that from the platform");
+      return send({ type: "close" });
+    }
     const bad = /\b(error|failed|invalid|already|rejected|couldn.t|could not|unable|not eligible|too old|try again)\b/i.test(news);
     await finish(gone && !bad ? "done" : gone ? "unsure" : "failed", news || (gone ? "" : "The submit window stayed open"));
   } catch (e) { await finish("failed", "The add-on stopped: " + e); }

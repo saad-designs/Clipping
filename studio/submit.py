@@ -32,6 +32,8 @@ ANSWER = 180            # the add-on has this long to report back
 MAX_TRIES = 2
 NO_LINKS = "takes no links for this campaign right now"
 LOCKED = 3600           # a campaign that takes no links right now is asked again after this
+UNREAD = re.compile(r"couldn.t read that from the platform", re.I)     # TikTok reviews a new post for a while; until then other sites can't read it
+REREAD = 180            # so the link is tried again after this, for as long as it counts
 SAFETY = 60             # don't start this close to the end of the time limit
 
 
@@ -91,6 +93,7 @@ class Submitter:
         self.lock = threading.RLock()
         self.job: dict | None = None            # one at a time
         self.locked: dict[str, float] = {}      # campaign id -> when to ask again
+        self.wait: dict[int, float] = {}        # post -> when to try its link again
         self.test: dict = {}                    # result of the last test, for the Posting page
 
     # ---- what's due ---------------------------------------------------------------
@@ -109,9 +112,10 @@ class Submitter:
                     continue
                 if now > r["posted_at"] + submit_minutes(camp) * 60 - SAFETY:
                     self.poster.update(r["id"], submit_state="failed", submit_note="Not handed in within the time limit"
+                                       + (": the site couldn't read the post in time" if UNREAD.search(r["submit_note"] or "") else "")
                                        + ("" if r["url"] else ": the platform's link came too late"))
                     continue
-                if not r["url"] or self.locked.get(page[1], 0) > now:
+                if not r["url"] or self.locked.get(page[1], 0) > now or self.wait.get(r["id"], 0) > now:
                     continue
                 if r["submit_tries"] >= MAX_TRIES:
                     self.poster.update(r["id"], submit_state="failed")
@@ -181,6 +185,8 @@ class Submitter:
                 return False
             if state == "failed" and self.job["stage"] == "filling" and re.search("button isn't on|window didn't open", note) and not self.job["test"]:
                 state = "retry"         # a page that loads slowly: nothing was pressed, so try once more
+            if state == "failed" and UNREAD.search(note) and not self.job["test"]:
+                state = "unread"        # the site said no itself, so nothing arrived and pressing again is safe
             self._end(state, note.strip()[:300])
             return True
 
@@ -202,6 +208,10 @@ class Submitter:
             r = self.poster.row(j["pid"])
             self.poster.update(j["pid"], submit_tries=max(0, r["submit_tries"] - 1),
                                submit_note=f"{j['site']} {NO_LINKS} ({note}). Tried again every hour")
+        elif state == "unread":         # not the link's fault either: the try doesn't count
+            self.wait[j["pid"]] = time.time() + REREAD
+            self.poster.update(j["pid"], submit_tries=max(0, self.poster.row(j["pid"])["submit_tries"] - 1),
+                               submit_note=f"{j['site']} couldn't read that from the platform yet (a new post is often still being reviewed). Tried again every few minutes")
         elif state == "retry":          # nothing was pressed: the next round tries once more
             self.poster.update(j["pid"], submit_note=note)
         elif state == "unsure":

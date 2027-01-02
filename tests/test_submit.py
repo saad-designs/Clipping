@@ -115,6 +115,24 @@ class SubmitTests(Base):
         self.s.tick()
         self.assertEqual((len(self.opened), self.p.row(1)["submit_state"]), (2, "failed"))
 
+    def test_a_post_the_site_cannot_read_yet_is_tried_until_the_time_is_up(self):
+        self.live()
+        now = time.time()
+        for i in range(1, 5):
+            self.s.tick(now)
+            self.s.fetch(self.token())
+            self.s.report(self.token(), "pressing", "")
+            self.s.report(self.token(), "failed", "No new clips yet | We couldn't read that from the platform. It may be private")
+            r = self.p.row(1)
+            self.assertEqual((len(self.opened), r["submit_state"], r["submit_tries"]), (i, None, 0))
+            self.s.tick(now + 60)
+            self.assertEqual(len(self.opened), i)
+            self.s.wait.clear()
+        self.s.tick(now + 1800)
+        r = self.p.row(1)
+        self.assertEqual((len(self.opened), r["submit_state"]), (4, "failed"))
+        self.assertIn("couldn't read", r["submit_note"])
+
     def test_a_locked_campaign_is_asked_again_every_hour(self):
         self.live(url="https://www.instagram.com/reel/abc/", submit_url="https://app.vyro.com/campaigns?c=monkey")
         now = time.time()
@@ -269,6 +287,12 @@ class AddonTests(unittest.TestCase):
 
     def test_refusal_is_not_called_done(self):
         self.assertEqual(self.run_addon(answer="This clip was already submitted")["log"][-1][0], "unsure")
+
+    def test_a_post_it_cannot_read_yet_closes_the_tab(self):
+        stays = FORM.replace("</script>", ";g.onclick=()=>{m.textContent='We couldn\\u2019t read that from the platform.'}</script>").replace("const d=", "const m=document.querySelector('#m'),d=", 1)
+        r = self.run_addon(form=stays)
+        self.assertEqual(r["log"][-1], ["failed", "We couldn't read that from the platform"])
+        self.assertTrue(submit.UNREAD.search(r["log"][-1][1]) and r["closed"])
 
     def test_test_mode_and_changed_form_submit_nothing(self):
         r = self.run_addon(test=True)
