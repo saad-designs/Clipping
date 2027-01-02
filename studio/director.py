@@ -239,6 +239,18 @@ def _num(v, default: float) -> float:
         return default
 
 
+def whole(text: str, limit: int) -> str:
+    """At most `limit` characters, never ending inside a word ("...KEEPS DOIN")."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit + 1].rsplit(None, 1)
+    return (cut[0] if len(cut) > 1 else text[:limit]).rstrip(" ,;:-\u2013\u2014")
+
+
+HOOK_MAX = 60       # four lines on screen
+
+
 def validate(raw: dict, ctx: dict) -> dict:
     """Clamp everything into range, enforce campaign rules, convert to the render plan format."""
     c, dur = ctx["campaign"], ctx["duration"]
@@ -311,14 +323,14 @@ def validate(raw: dict, ctx: dict) -> dict:
     if ctx.get("roster"):       # a player's name that was heard stays: the director may only repair spelling
         fixes = [f for f in fixes if not footage.named(f["heard"], ctx["roster"])
                  or footage.named(f["heard"], ctx["roster"]) == footage.named(f["correct"], ctx["roster"])]
-    labels = [{"from": round(_num(n.get("from"), -1), 2), "to": round(_num(n.get("to"), -1), 2), "text": str(n.get("text")).strip()[:40],
+    labels = [{"from": round(_num(n.get("from"), -1), 2), "to": round(_num(n.get("to"), -1), 2), "text": whole(str(n.get("text")), 40),
                "spot": n.get("spot") if n.get("spot") in shots_mod.SPOTS else "top"}
               for n in raw.get("_on_screen_text") or [] if isinstance(n, dict) and str(n.get("text") or "").strip()
               and inside(_num(n.get("from"), -1)) and 0.8 <= _num(n.get("to"), 0) - _num(n.get("from"), 0) <= 8][:2]
     sfx = [{"at": round(_num(s.get("at"), -1), 2), "sound": s.get("sound")}
            for s in raw.get("sfx") or [] if s.get("sound") in SFX and start <= _num(s.get("at"), -1) <= end - 0.2][:4]
 
-    hook_text = postcopy.no_times(re.sub(r"\s+", " ", str(raw.get("hook_text") or "")))[:48].strip() if c.get("hook", True) else ""
+    hook_text = whole(postcopy.no_times(re.sub(r"\s+", " ", str(raw.get("hook_text") or ""))), HOOK_MAX) if c.get("hook", True) else ""
     style = c.get("caption_style") or raw.get("caption_style")
     if style not in PRESETS:
         style = STYLES[0]
@@ -352,7 +364,7 @@ def validate(raw: dict, ctx: dict) -> dict:
         "caption_style": style, "emphasis_words": [str(w) for w in raw.get("emphasis_words") or []][:4],
         "zooms": zooms, "sfx": sfx, "logo": logo,
         "cta": {"text": used, "seconds": 2.5, "box_color": c.get("brand_color")} if used and c.get("cta_on_clip") else None,
-        "post": {"title": str(raw.get("post_title") or " ".join(w[:1].upper() + w[1:].lower() for w in hook_text.split()))[:100],
+        "post": {"title": whole(str(raw.get("post_title") or " ".join(w[:1].upper() + w[1:].lower() for w in hook_text.split())), 100),
                  "caption": caption, "hashtags": tags},
         "why": str(raw.get("why") or ""), "quality": q,
         "skip": bool(raw.get("skip")), "skip_reason": str(raw.get("skip_reason") or ""),

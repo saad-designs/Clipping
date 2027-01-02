@@ -22,6 +22,16 @@ def test_hook_looks_differ_and_old_plans_keep_their_box():
     assert style(ass(None), "Hook")[5] == style(ass("brand_box"), "Hook")[5] == "&H00FF0000"
 
 
+def test_text_is_never_cut_inside_a_word():
+    plan = lambda h: director.validate({"hook_text": h, "keep_start": 0, "keep_end": 20}, {"campaign": {}, "duration": 20, "facecam": {}})
+    p = plan("HIS FRIEND EXPOSED WHAT THE CAMERAMAN KEEPS DOING")
+    assert p["hook"]["text"].endswith("KEEPS DOING") and p["post"]["title"].endswith("Keeps Doing")
+    long = "HIS FRIEND FINALLY EXPOSED WHAT THE CAMERAMAN ALWAYS KEEPS DOING TO HIM"
+    h = plan(long)["hook"]["text"]
+    assert len(h) <= director.HOOK_MAX and long.startswith(h + " ")
+    assert director.whole("abc", 3) == "abc" and director.whole("abcdef", 3) == "abc" and director.whole("ab, cd", 4) == "ab"
+
+
 def test_hook_is_full_size_on_the_first_frame():
     line = next(x for x in ass("white_box").splitlines() if ",Hook," in x and x.startswith("Dialogue"))
     assert "fscx60" not in line and "fad(0," in line
